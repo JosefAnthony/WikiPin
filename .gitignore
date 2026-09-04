@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environment
+venv/
+.venv/
+
+# Local runtime data
+data/
+uploads/
+
+# Old prototype JSON storage (superseded by SQLite)
+submissions.json
+
+# Secrets / local config overrides
+.env
+*.local
+
+# IDE
+.idea/
+.vscode/

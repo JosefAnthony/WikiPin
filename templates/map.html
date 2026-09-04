@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Campaign Map — Nigeria Tourism</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    #map { height: 70vh; border-radius: 14px; }
+    .leaflet-popup-content img { max-width: 100%; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">Wikimedia × Nigeria Tourism</div>
+      <nav class="nav">
+        <a class="navlink" href="{{ url_for('home') }}">Submit</a>
+        <a class="navlink" href="{{ url_for('map_page') }}">Map</a>
+      </nav>
+    </div>
+    <h1>Campaign submissions map</h1>
+    <p>Every marked point is a tourist site contributed to the campaign.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <div id="map"></div>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+  const map = L.map('map').setView([9.08, 8.67], 6);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  const submissions = {{ submissions|tojson }};
+  const markers = [];
+  submissions.forEach(function (s) {
+    const marker = L.marker([s.latitude, s.longitude]).addTo(map);
+    const media = s.photo
+      ? '<img src="/uploads/' + s.photo + '" alt="' + s.site_name + '">'
+      : '';
+    const qid = s.qid ? ' · <a href="https://www.wikidata.org/wiki/' + s.qid + '" target="_blank" rel="noopener">' + s.qid + '</a>' : '';
+    const file = s.commons_file ? ' · <a href="https://commons.wikimedia.org/wiki/File:' + s.commons_file + '" target="_blank" rel="noopener">Commons</a>' : '';
+    marker.bindPopup(
+      '<strong>' + s.site_name + '</strong><br>' +
+      (s.description ? s.description + '<br>' : '') +
+      media + '<br><small>' + s.site_type + qid + file + '</small>'
+    );
+    markers.push(marker);
+  });
+
+  if (markers.length) L.featureGroup(markers).getBounds() && map.fitBounds(L.featureGroup(markers).getBounds(), {padding: [40, 40]});
+</script>
+</body>
+</html>

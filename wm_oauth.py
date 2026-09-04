@@ -1,0 +1,74 @@
+"""Wikimedia OAuth 1.0a integration using the mwoauth library.
+
+The flow:
+  1. /login builds an authorization URL and stores the request token secret
+     in the user's Flask session.
+  2. The user authorizes on Wikimedia and is redirected back to /login/callback.
+  3. /login/callback exchanges the request token for an access token, then
+     identifies the user via the unified "centralauth" identity API.
+  4. The access token is stored in the session for subsequent authenticated
+     API calls against Commons and Wikidata, which share one SUL account.
+"""
+import requests
+from mwoauth import ConsumerToken, Handshaker, AccessToken
+
+import config
+
+# ConsumerToken accepts (key, secret).
+_consumer = ConsumerToken(config.OAUTH_CONSUMER_KEY, config.OAUTH_CONSUMER_SECRET)
+
+
+def _handshaker():
+    return Handshaker(config.WIKIMEDIA_INDEX, _consumer)
+
+
+def is_configured():
+    return (
+        config.OAUTH_CONSUMER_KEY.startswith("REPLACE") is False
+        and config.OAUTH_CONSUMER_SECRET.startswith("REPLACE") is False
+    )
+
+
+def authorization_url(callback_url):
+    """Return (auth_url, request_token_secret) for the user session."""
+    handshaker = _handshaker()
+    redirect, request_token = handshaker.initiate(callback_url)
+    return redirect, request_token.key, request_token.secret
+
+
+def complete_login(request_token_key, request_token_secret, oauth_verifier):
+    """Exchange the verifier for an AccessToken."""
+    # mwoauth needs the original RequestToken (key+secret) plus the verifier.
+    from mwoauth import RequestToken
+
+    request_token = RequestToken(request_token_key, request_token_secret)
+    handshaker = _handshaker()
+    access_token = handshaker.complete(request_token, oauth_verifier)
+    return access_token
+
+
+def identify(access_token):
+    """Return the unified identity dict for the authenticated user."""
+    handshaker = _handshaker()
+    return handshaker.identify(AccessToken(access_token["key"], access_token["secret"]))
+
+
+def authenticated_session(access_token):
+    """Return a requests.Session pre-authorized on behalf of the user."""
+    s = requests.Session()
+    auth = mwoauth_client(access_token)
+    s.auth = auth
+    s.headers.update({"User-Agent": config.USER_AGENT})
+    return s
+
+
+def mwoauth_client(access_token):
+    """Build an OAuth1 client for requests from an access_token dict."""
+    import requests_oauthlib
+
+    return requests_oauthlib.OAuth1(
+        config.OAUTH_CONSUMER_KEY,
+        client_secret=config.OAUTH_CONSUMER_SECRET,
+        resource_owner_key=access_token["key"],
+        resource_owner_secret=access_token["secret"],
+    )

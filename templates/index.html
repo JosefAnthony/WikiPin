@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nigeria Tourism Photo Campaign</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">Wikimedia × Nigeria Tourism</div>
+      <nav class="nav">
+        <a class="navlink" href="{{ url_for('home') }}">Submit</a>
+        <a class="navlink" href="{{ url_for('map_page') }}">Map</a>
+        <div id="authArea"></div>
+      </nav>
+    </div>
+    <h1>Document Nigeria's Tourist Sites</h1>
+    <p>Take a photo, add its location, identify the Wikidata item, and publish the site and image to Wikimedia Commons and Wikidata as open knowledge.</p>
+    <a class="button light" href="#submit">Start contributing</a>
+  </div>
+</header>
+
+<main class="wrap">
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+    <div class="flash">
+      {% for m in messages %}<p>{{ m }}</p>{% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  <section class="steps">
+    <div><b>1</b><span>Sign in with Wikimedia</span></div>
+    <div><b>2</b><span>Take or upload a photo</span></div>
+    <div><b>3</b><span>Find the Wikidata item</span></div>
+    <div><b>4</b><span>Publish to Commons + Wikidata</span></div>
+  </section>
+
+  <section id="submit" class="card">
+    <h2>Submit a tourist site</h2>
+    <p class="muted">Both Commons image publishing and Wikidata updates run under your own Wikimedia account.</p>
+
+    <form id="submissionForm" enctype="multipart/form-data">
+      <label>Wikimedia username
+        <input id="usernameField" name="username" placeholder="Your Wikimedia username" readonly>
+        <span>You must be signed in to submit and publish.</span>
+      </label>
+
+      <label>Photo
+        <input id="photo" name="photo" type="file" accept="image/*" capture="environment" required>
+      </label>
+      <div id="preview" class="preview"></div>
+
+      <label>Site name
+        <input name="site_name" required placeholder="e.g. Tinubu Square">
+      </label>
+
+      <label>Site type
+        <select name="site_type">
+          <option value="tourist site">Tourist site</option>
+          <option value="tourist attraction">Tourist attraction</option>
+          <option value="tourist centre">Tourist centre</option>
+          <option value="historical site">Historical site</option>
+          <option value="cultural site">Cultural site</option>
+          <option value="museum">Museum</option>
+          <option value="monument">Monument</option>
+          <option value="natural feature">Natural feature</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+
+      <div class="location-head">
+        <h3>Location</h3>
+        <button type="button" id="locationBtn" class="button">📍 Get current location</button>
+      </div>
+
+      <div class="grid">
+        <label>Latitude
+          <input id="latitude" name="latitude" type="number" step="any" required>
+        </label>
+        <label>Longitude
+          <input id="longitude" name="longitude" type="number" step="any" required>
+        </label>
+      </div>
+      <p id="locationMessage" class="muted"></p>
+
+      <label>Existing Wikidata item <span>optional — creates a new item if left blank</span>
+        <div class="search-row">
+          <input id="wdSearch" placeholder="Search e.g. Tinubu Square">
+          <button type="button" id="searchBtn" class="button">Search</button>
+        </div>
+      </label>
+      <div id="wdResults"></div>
+      <input type="hidden" id="qid" name="qid">
+
+      <label>Description <span>optional</span>
+        <textarea name="description" rows="4" placeholder="Brief description of the site"></textarea>
+      </label>
+
+      <div class="instance-box">
+        <strong>Campaign</strong>
+        <p>Every contribution is tagged with the campaign <b>{{ campaign }}</b> and, in production, mapped to the agreed Wikidata "instance of" value.</p>
+      </div>
+
+      <button class="button primary" type="submit">Save contribution</button>
+      <div id="message"></div>
+      <div id="publishArea"></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Campaign submissions</h2>
+    <div id="submissionList">
+      {% for s in submissions %}
+      <article class="submission" data-sid="{{ s.id }}">
+        {% if s.photo %}<img src="{{ url_for('uploaded_file', filename=s.photo) }}" alt="{{ s.site_name }}">{% endif %}
+        <div class="submission-body">
+          <div>
+            <h3>{{ s.site_name }}</h3>
+            <span class="badge">{{ s.site_type }}</span>
+          </div>
+          <p>{{ s.description }}</p>
+          <small>📍 {{ "%.6f"|format(s.latitude) }}, {{ "%.6f"|format(s.longitude) }}
+            {% if s.qid %} · Wikidata: <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% endif %}
+            {% if s.commons_file %} · Commons: <a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">{{ s.commons_file }}</a>{% endif %}
+          </small>
+          <div class="status-row">
+            <span>Commons: {{ s.commons_status }}</span>
+            <span>Wikidata: {{ s.wikidata_status }}</span>
+            <span>Status: {{ s.combined_status }}</span>
+          </div>
+          {% if s.username and s.username == session_username %}
+          <button class="button publish-btn" data-sid="{{ s.id }}">Publish to Commons + Wikidata</button>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+        <p class="muted">No submissions yet. Add the first one above.</p>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

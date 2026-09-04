@@ -1,0 +1,93 @@
+import os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+
+# ---------------------------------------------------------------------------
+# Flask / local storage
+# ---------------------------------------------------------------------------
+SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-change-me-in-production")
+UPLOAD_FOLDER = os.path.join(BASE, "uploads")
+DATA_DIR = os.path.join(BASE, "data")
+DB_PATH = os.path.join(DATA_DIR, "tourism.sqlite3")
+
+# ---------------------------------------------------------------------------
+# Campaign identifier (used to tag every contribution)
+# ---------------------------------------------------------------------------
+CAMPAIGN = "World Tourism Day Nigeria 2026"
+
+# ---------------------------------------------------------------------------
+# Wikimedia OAuth configuration
+#
+# To go live you must register a consumer application at
+#   https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose
+# and set the returned consumer token + secret here (or via environment
+# variables).  For a web app select OAuth version "1.0".  The callback URL
+# should point at /login/callback of this app.
+#
+# The scope must allow editing both Commons and Wikidata:
+#   - Perform edits to pages
+#   - Edit existing pages
+# ---------------------------------------------------------------------------
+OAUTH_CONSUMER_KEY = os.environ.get("OAUTH_CONSUMER_KEY", "REPLACE_WITH_CONSUMER_TOKEN")
+OAUTH_CONSUMER_SECRET = os.environ.get("OAUTH_CONSUMER_SECRET", "REPLACE_WITH_CONSUMER_SECRET")
+
+# Base URL of the app as seen by the browser (used to build the OAuth callback)
+APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://127.0.0.1:5000")
+
+# ---------------------------------------------------------------------------
+# Wikimedia endpoints
+# ---------------------------------------------------------------------------
+WIKIMEDIA_INDEX = "https://www.wikidata.org/w/index.php"
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+WIKIDATA_API = "https://www.wikidata.org/w/api.php"
+WIKIDATA_BASE = "https://www.wikidata.org"
+
+USER_AGENT = (
+    "NaijaWikiTouristMapper/1.0 "
+    "(Nigeria Tourism Wikimedia prototype; contact@example.org)"
+)
+
+# ---------------------------------------------------------------------------
+# Wikidata model (configurable until verified with the Wikimedia team)
+#
+# P31            -> instance of
+# P625           -> coordinate location
+# P18            -> image
+# P131           -> located in the administrative territorial entity
+#
+# The exact "instance of" value for a tourist site in Nigeria still needs to
+# be agreed with the Wikimedia team.  Until then we keep a sensible default.
+# ---------------------------------------------------------------------------
+PROP_INSTANCE_OF = "P31"
+PROP_COORDINATES = "P625"
+PROP_IMAGE = "P18"
+PROP_LOCATED_IN = "P131"
+
+# Default "instance of" target.  Q4970 = tourist attraction (placeholder).
+DEFAULT_INSTANCE_OF_QID = "Q4970"
+
+# Commons category that captures all campaign uploads
+COMMONS_CAMPAIGN_CATEGORY = "Tourist sites in Nigeria"
+
+# ---------------------------------------------------------------------------
+# Live-write switch
+#
+# When False (default in this build until credentials are configured) the
+# app records everything locally and reports the intended Wikimedia actions
+# without publishing.  Set to True once OAuth credentials are active.
+# ---------------------------------------------------------------------------
+LIVE_WM_WRITES = os.environ.get("LIVE_WM_WRITES", "0") == "1"
+
+# ---------------------------------------------------------------------------
+# Development-only local sign-in
+#
+# Real Wikimedia OAuth requires registering a consumer application.  To let
+# you test the full UI/flow right now without credentials, set DEV_AUTH=1 to
+# enable /login/dev which signs you in as a local username (no real OAuth).
+# Disable this in production.
+# ---------------------------------------------------------------------------
+DEV_AUTH = os.environ.get("DEV_AUTH", "1") == "1"
+DEV_USERNAME = os.environ.get("DEV_USERNAME", "TestContributor")
+
+# License applied to all campaign uploads
+LICENSE_TEMPLATE = "{{selfcc-by-sa-4.0}}"
