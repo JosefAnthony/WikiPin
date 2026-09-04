@@ -29,6 +29,9 @@ app.config["UPLOAD_FOLDER"] = config.UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 os.makedirs(config.UPLOAD_FOLDER, exist_ok=True)
 
+if config.TRUSTED_HOSTS:
+    app.config["TRUSTED_HOSTS"] = config.TRUSTED_HOSTS
+
 ALLOWED = {"jpg", "jpeg", "png", "webp"}
 
 db.init_db()
@@ -101,7 +104,7 @@ def login():
         flash("Wikimedia OAuth is not configured yet. Set OAUTH_CONSUMER_KEY / "
               "OAUTH_CONSUMER_SECRET in config.py (or env) to enable Wikimedia sign-in.")
         return redirect(url_for("home"))
-    callback = url_for("login_callback", _external=True)
+    callback = f"{config.APP_BASE_URL.rstrip('/')}{url_for('login_callback')}"
     auth_url, req_key, req_secret = wm_oauth.authorization_url(callback)
     session["req_key"] = req_key
     session["req_secret"] = req_secret
@@ -320,4 +323,4 @@ def publish_submission(sid):
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="127.0.0.1", port=5000)
+    app.run(debug=config.DEBUG, host="127.0.0.1", port=5000)

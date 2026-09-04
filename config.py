@@ -34,9 +34,27 @@ _load_dotenv(os.path.join(BASE, ".env"))
 # Flask / local storage
 # ---------------------------------------------------------------------------
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-change-me-in-production")
-UPLOAD_FOLDER = os.path.join(BASE, "uploads")
-DATA_DIR = os.path.join(BASE, "data")
+UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(BASE, "uploads"))
+DATA_DIR = os.environ.get("DATA_DIR", os.path.join(BASE, "data"))
 DB_PATH = os.path.join(DATA_DIR, "tourism.sqlite3")
+
+# Runtime profile (see note below)
+RUN_PROFILE = os.environ.get("RUN_PROFILE", "develop")
+
+# Force debug on/off (defaults off for production/toolforge)
+DEBUG = os.environ.get("FLASK_DEBUG", "0") == "1"
+
+# Hosts allowed to serve this app (defends against Host-header attacks).
+# Toolforge does not set the Host header to the public name, so in the
+# "toolforge" profile we allow the internal host too.
+TRUSTED_HOSTS = [
+    h.strip()
+    for h in os.environ.get(
+        "TRUSTED_HOSTS",
+        "127.0.0.1,localhost,tourism-mapper.toolforge.org",
+    ).split(",")
+    if h.strip()
+]
 
 # ---------------------------------------------------------------------------
 # Campaign identifier (used to tag every contribution)
@@ -63,7 +81,12 @@ OAUTH_CONSUMER_KEY = os.environ.get("OAUTH_CONSUMER_KEY", "REPLACE_WITH_CONSUMER
 OAUTH_CONSUMER_SECRET = os.environ.get("OAUTH_CONSUMER_SECRET", "REPLACE_WITH_CONSUMER_SECRET")
 
 # Base URL of the app as seen by the browser (used to build the OAuth callback)
+# On Toolforge override this with the tool's public URL, e.g.
+#   https://tourism-mapper.toolforge.org
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://127.0.0.1:5000")
+
+# Detected at import time via config.load(); set in Toolforge profile below.
+IS_TOOLFORGE = False
 
 # ---------------------------------------------------------------------------
 # Wikimedia endpoints
@@ -122,3 +145,29 @@ DEV_USERNAME = os.environ.get("DEV_USERNAME", "TestContributor")
 
 # License applied to all campaign uploads
 LICENSE_TEMPLATE = "{{selfcc-by-sa-4.0}}"
+
+# ---------------------------------------------------------------------------
+# Toolforge profile
+#
+# When deploying to Toolforge, set RUN_PROFILE=toolforge (via envvars).  This
+# switches secret handling from the local `.env` file to environment variables
+# injected by `toolforge envvars`, points persistent storage at the tool's
+# NFS data dir, and disables the unsafe development auth by default.
+# ---------------------------------------------------------------------------
+if RUN_PROFILE == "toolforge":
+    IS_TOOLFORGE = True
+    # Persistent, writable home on NFS (never the src dir).
+    tool_data_dir = os.environ.get("TOOL_DATA_DIR", os.path.expanduser("~"))
+    DATA_DIR = os.path.join(tool_data_dir, "data")
+    DB_PATH = os.path.join(DATA_DIR, "tourism.sqlite3")
+    UPLOAD_FOLDER = os.path.join(tool_data_dir, "uploads")
+    # Secret values come from `toolforge envvars`, not the repo `.env`.
+    OAUTH_CONSUMER_KEY = os.environ.get("OAUTH_CONSUMER_KEY", "")
+    OAUTH_CONSUMER_SECRET = os.environ.get("OAUTH_CONSUMER_SECRET", "")
+    # Never fall back to the unsafe local dev sign-in on Toolforge unless the
+    # operator explicitly opts back in.
+    DEV_AUTH = os.environ.get("DEV_AUTH", "0") == "1"
+    # Default public URL if not overridden via envvars.
+    if not os.environ.get("APP_BASE_URL") or APP_BASE_URL.startswith("http://127.0.0.1"):
+        APP_BASE_URL = "https://tourism-mapper.toolforge.org"
+

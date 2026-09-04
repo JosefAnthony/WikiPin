@@ -101,6 +101,24 @@ the Wikimedia team.
 - `COMMONS_CAMPAIGN_CATEGORY` — category applied to every upload
 - `PROP_INSTANCE_OF`, `PROP_COORDINATES`, `PROP_IMAGE`, `PROP_LOCATED_IN`
 
+## Deployment (Wikimedia Toolforge)
+
+The app is ready to deploy to Toolforge. See [`toolforge/README.md`](toolforge/README.md)
+for complete step-by-step instructions (create the tool account, bootstrap the
+venv inside a container, load secrets via `toolforge envvars`, start the
+uWSGI web service).
+
+Key points:
+- Set `RUN_PROFILE=toolforge` via `toolforge envvars` so the app reads secrets
+  from environment variables (never committed) and stores data/uploads under
+  the tool's NFS data directory.
+- Secrets (`SECRET_KEY`, `OAUTH_CONSUMER_KEY`, `OAUTH_CONSUMER_SECRET`) are
+  injected through `toolforge envvars`, never from the repo.
+- `toolforge/deploy.sh` syncs the repo into the expected `www/python/src/`
+  layout and reminds you to restart the web service.
+- The live-write switch defaults OFF; enable `LIVE_WM_WRITES=1` only once real
+  OAuth credentials are configured.
+
 ## Project layout
 
 ```
@@ -112,6 +130,7 @@ wm_commons.py      Commons image upload + description/category builders
 wm_wikidata.py     Wikidata search + item create/update
 templates/         index.html, map.html
 static/            app.js, style.css
+toolforge/         Toolforge deploy script, uWSGI config, deployment guide
 data/              SQLite database (tourism.sqlite3)
 uploads/           locally saved source photos
 ```
