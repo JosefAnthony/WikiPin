@@ -44,6 +44,15 @@ python app.py
 
 Then open http://127.0.0.1:5000
 
+Configuration is loaded from a local, git-ignored `.env` file.
+Copy the template to get started:
+
+```text
+copy .env.example .env
+```
+
+Fill in your values (secrets stay out of version control — `.env` is ignored).
+
 ## Development mode (no Wikimedia credentials needed)
 
 By default `DEV_AUTH=1`, so **the "Sign in with Wikimedia" button lets you in

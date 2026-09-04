@@ -3,6 +3,34 @@ import os
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 # ---------------------------------------------------------------------------
+# Minimal .env loader
+#
+# Reads a local, git-ignored `.env` file (key=value lines) into the process
+# environment BEFORE the config values below are resolved.  This keeps real
+# secrets (OAuth tokens, secrets) out of version control.  Real environment
+# variables always take precedence over the file.
+# ---------------------------------------------------------------------------
+def _load_dotenv(path):
+    if not os.path.exists(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = value
+    except OSError:
+        pass
+
+
+_load_dotenv(os.path.join(BASE, ".env"))
+
+# ---------------------------------------------------------------------------
 # Flask / local storage
 # ---------------------------------------------------------------------------
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-change-me-in-production")
@@ -18,11 +46,14 @@ CAMPAIGN = "World Tourism Day Nigeria 2026"
 # ---------------------------------------------------------------------------
 # Wikimedia OAuth configuration
 #
-# To go live you must register a consumer application at
+# To go live, register a consumer application at
 #   https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose
-# and set the returned consumer token + secret here (or via environment
-# variables).  For a web app select OAuth version "1.0".  The callback URL
-# should point at /login/callback of this app.
+# and put the returned consumer token + secret in a local `.env` file
+# (copy `.env.example` to `.env` and fill it in).  Do NOT commit real
+# credentials: `.env` is git-ignored.
+#
+# For a web app select OAuth version "1.0".  The callback URL should point at
+# /login/callback of this app.
 #
 # The scope must allow editing both Commons and Wikidata:
 #   - Perform edits to pages
