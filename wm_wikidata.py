@@ -5,9 +5,9 @@ attributed to the contributor.  When LIVE_WM_WRITES is off the module only
 reports the intended statements without writing to Wikidata.
 """
 import requests
+from math import asin, cos, radians, sin, sqrt
 
 import config
-from wm_commons import build_description_text
 
 try:
     from wikibaseintegrator import WikibaseIntegrator, wbi_login
@@ -23,7 +23,15 @@ def _setup_config():
     wbi_config["USER_AGENT"] = config.USER_AGENT
 
 
-def search(q, limit=10):
+def _distance_m(lat1, lon1, lat2, lon2):
+    earth_radius = 6371000
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    value = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    return 2 * earth_radius * asin(sqrt(value))
+
+
+def search(q, limit=10, latitude=None, longitude=None):
     """Reuse the simple action-api search used by the prototype."""
     params = {
         "action": "wbsearchentities",
@@ -41,7 +49,7 @@ def search(q, limit=10):
     )
     response.raise_for_status()
     rows = response.json().get("search", [])
-    return [
+    results = [
         {
             "id": x.get("id"),
             "label": x.get("label", ""),
@@ -50,6 +58,35 @@ def search(q, limit=10):
         }
         for x in rows
     ]
+    if latitude is None or longitude is None or not results:
+        return results
+
+    ids = "|".join(item["id"] for item in results if item.get("id"))
+    details = requests.get(
+        config.WIKIDATA_API,
+        params={
+            "action": "wbgetentities",
+            "ids": ids,
+            "props": "claims",
+            "format": "json",
+            "formatversion": "2",
+        },
+        headers={"User-Agent": config.USER_AGENT},
+        timeout=15,
+    ).json().get("entities", {})
+    for item in results:
+        claims = details.get(item["id"], {}).get("claims", {}).get(config.PROP_COORDINATES, [])
+        coordinates = []
+        for claim in claims:
+            value = claim.get("mainsnak", {}).get("datavalue", {}).get("value", {})
+            if "latitude" in value and "longitude" in value:
+                coordinates.append((value["latitude"], value["longitude"]))
+        if coordinates:
+            item["match_distance_m"] = round(min(
+                _distance_m(latitude, longitude, lat, lon)
+                for lat, lon in coordinates
+            ))
+    return sorted(results, key=lambda item: item.get("match_distance_m", float("inf")))
 
 
 def _login(access_token):
@@ -85,24 +122,26 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
         if description:
             entity.descriptions.set(language="en", value=description[:200])
 
-    # instance of -> tourist site value (configurable)
-    entity.claims.add(Item(value=config.DEFAULT_INSTANCE_OF_QID, prop_nr=config.PROP_INSTANCE_OF))
-
-    # coordinates
-    entity.claims.add(
-        GlobeCoordinate(
-            prop_nr=config.PROP_COORDINATES,
-            latitude=lat,
-            longitude=lon,
-            precision=0.0001,
-        )
-    )
-
-    # image link to the Commons file
-    if commons_file:
+    # Never replace existing claims.  For existing items, only fill fields
+    # which are currently absent; a human remains responsible for ambiguous
+    # values and competing claims.
+    if not entity.claims.get(config.PROP_COORDINATES):
         entity.claims.add(
-            CommonsMedia(value=commons_file, prop_nr=config.PROP_IMAGE)
+            GlobeCoordinate(
+                prop_nr=config.PROP_COORDINATES,
+                latitude=lat,
+                longitude=lon,
+                precision=0.0001,
+            )
         )
+
+    if commons_file and not entity.claims.get(config.PROP_IMAGE):
+        entity.claims.add(CommonsMedia(value=commons_file, prop_nr=config.PROP_IMAGE))
+
+    # A class is project-specific and must be configured explicitly.  The
+    # generic tool does not guess one from the user's site type.
+    if config.DEFAULT_INSTANCE_OF_QID and not entity.claims.get(config.PROP_INSTANCE_OF):
+        entity.claims.add(Item(value=config.DEFAULT_INSTANCE_OF_QID, prop_nr=config.PROP_INSTANCE_OF))
 
     entity.write()
     return entity.id, (qid is None)

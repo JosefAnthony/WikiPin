@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Nigeria Tourism Photo Campaign</title>
+  <title>Wikimedia Contribution Assistant</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 <header class="hero">
   <div class="wrap">
     <div class="topbar">
-      <div class="brand">Wikimedia × Nigeria Tourism</div>
+      <div class="brand">Wikimedia Contribution Assistant</div>
       <nav class="nav">
         <a class="navlink" href="{{ url_for('home') }}">Submit</a>
         <a class="navlink" href="{{ url_for('map_page') }}">Map</a>
         <div id="authArea"></div>
       </nav>
     </div>
-    <h1>Document Nigeria's Tourist Sites</h1>
-    <p>Take a photo, add its location, identify the Wikidata item, and publish the site and image to Wikimedia Commons and Wikidata as open knowledge.</p>
+    <h1>Improve open knowledge</h1>
+    <p>Add a photo and structured information to Wikimedia Commons and Wikidata in one guided contribution.</p>
     <a class="button light" href="#submit">Start contributing</a>
   </div>
 </header>
@@ -40,7 +40,7 @@
   </section>
 
   <section id="submit" class="card">
-    <h2>Submit a tourist site</h2>
+  <h2>Submit a place or subject</h2>
     <p class="muted">Both Commons image publishing and Wikidata updates run under your own Wikimedia account.</p>
 
     <form id="submissionForm" enctype="multipart/form-data">
@@ -54,15 +54,27 @@
       </label>
       <div id="preview" class="preview"></div>
 
-      <label>Site name
+      <label>License
+        <select name="license">
+          {% for license_name in config_allowed_licenses %}
+          <option value="{{ license_name }}"{% if license_name == default_license %} selected{% endif %}>{{ license_name }}</option>
+          {% endfor %}
+        </select>
+        <span>Choose how others may reuse your photograph.</span>
+      </label>
+      <label class="check-label">
+        <input type="checkbox" name="own_work" value="1" required>
+        I took this photo and agree to publish it under the selected free license.
+      </label>
+
+      <label>Subject name
         <input name="site_name" required placeholder="e.g. Tinubu Square">
       </label>
 
-      <label>Site type
+      <label>Subject type
         <select name="site_type">
-          <option value="tourist site">Tourist site</option>
-          <option value="tourist attraction">Tourist attraction</option>
-          <option value="tourist centre">Tourist centre</option>
+          <option value="place">Place</option>
+          <option value="building">Building</option>
           <option value="historical site">Historical site</option>
           <option value="cultural site">Cultural site</option>
           <option value="museum">Museum</option>
@@ -87,7 +99,7 @@
       </div>
       <p id="locationMessage" class="muted"></p>
 
-      <label>Existing Wikidata item <span>optional — creates a new item if left blank</span>
+      <label>Existing Wikidata item <span>optional — the tool will help avoid duplicate items</span>
         <div class="search-row">
           <input id="wdSearch" placeholder="Search e.g. Tinubu Square">
           <button type="button" id="searchBtn" class="button">Search</button>
@@ -95,15 +107,22 @@
       </label>
       <div id="wdResults"></div>
       <input type="hidden" id="qid" name="qid">
+      <input type="hidden" id="qidConfirmed" name="qid_confirmed" value="0">
+      <label class="check-label" id="newItemChoice">
+        <input type="checkbox" name="new_item_confirmed" value="1">
+        I checked for an existing item and allow a new Wikidata item if no match is selected.
+      </label>
 
       <label>Description <span>optional</span>
         <textarea name="description" rows="4" placeholder="Brief description of the site"></textarea>
       </label>
 
+      {% if campaign %}
       <div class="instance-box">
-        <strong>Campaign</strong>
-        <p>Every contribution is tagged with the campaign <b>{{ campaign }}</b> and, in production, mapped to the agreed Wikidata "instance of" value.</p>
+        <strong>Project</strong>
+        <p>This contribution is part of <b>{{ campaign }}</b>.</p>
       </div>
+      {% endif %}
 
       <button class="button primary" type="submit">Save contribution</button>
       <div id="message"></div>
@@ -112,7 +131,7 @@
   </section>
 
   <section class="card">
-    <h2>Campaign submissions</h2>
+    <h2>Saved contributions</h2>
     <div id="submissionList">
       {% for s in submissions %}
       <article class="submission" data-sid="{{ s.id }}">

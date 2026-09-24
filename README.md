@@ -1,19 +1,20 @@
-# Nigeria Tourism Wikimedia — Production Prototype
+# Wikimedia Commons + Wikidata Contribution Assistant
 
-A Flask web app for a World Tourism Day campaign where Nigerian photo
-enthusiasts take/upload photos of tourist sites, capture coordinates, link
-or create Wikidata items, and publish both the image and structured data to
-Wikimedia Commons and Wikidata under their own Wikimedia account.
+A Flask web app that helps contributors upload their own photographs to
+Wikimedia Commons and add conservative structured information to the matching
+Wikidata item under their own Wikimedia account. Optional project metadata can
+organise a campaign, but the core tool is not campaign-specific.
 
-## Campaign flow
+## Contribution flow
 
-1. A Nigerian photo enthusiast opens the campaign tool.
+1. A contributor opens the tool.
 2. They sign in with their Wikimedia account (OAuth 1.0a).
 3. They upload/take a photo and enter the tourist site's name.
 4. The tool captures their coordinates (browser GPS).
-5. They search for an existing Wikidata item, or leave it blank to create one.
-6. The submission is recorded locally (SQLite), tagged with the campaign.
-7. The contributor then publishes: photo → Commons, item/statements → Wikidata.
+5. They search for an existing Wikidata item using the name and coordinates.
+6. The tool checks for an exact Commons duplicate.
+7. The contributor confirms the target item or explicitly permits a new item.
+8. The contributor publishes: photo → Commons, item/statements → Wikidata.
 
 ## Current status
 
@@ -21,11 +22,10 @@ This version implements the full production data flow:
 
 - Wikimedia OAuth 1.0a sign-in (`mwoauth`)
 - SQLite persistence (replaces `submissions.json`)
-- Commons image upload with filename, description, author, license, and
-  campaign categories
-- Wikidata item search, creation, and editing (Wikibase REST via
-  `wikibaseintegrator`): instance-of, coordinate location, and image link
-- Campaign tagging on every contribution
+- Commons image upload with explicit ownership/license confirmation and
+  duplicate detection
+- Wikidata matching and conservative editing without replacing existing claims
+- Optional project/campaign tagging
 - A Leaflet map page showing all campaign submissions
 
 Real publishing to Commons/Wikidata is **gated by a live-write switch** so the
@@ -72,6 +72,9 @@ Environment variables:
 | `OAUTH_CONSUMER_SECRET` | placeholder | Wikimedia OAuth consumer secret |
 | `APP_BASE_URL` | `http://127.0.0.1:5000` | Public URL used to build the OAuth callback |
 | `SECRET_KEY` | dev value | Flask session signing key (set in production) |
+| `CAMPAIGN` | empty | Optional project name |
+| `COMMONS_CAMPAIGN_CATEGORY` | empty | Optional Commons category |
+| `DEFAULT_INSTANCE_OF_QID` | empty | Optional verified Wikidata class |
 
 ## Enabling real Wikimedia publishing
 
@@ -92,10 +95,10 @@ Wikimedia beta cluster and point the endpoints in `config.py` at
 
 ## Configuration notes
 
-The exact Wikidata "instance of" value for a tourist site in Nigeria, the
-coordinate/position properties, and the Commons campaign category are kept
-**configurable** in `config.py` rather than hard-coded, until confirmed with
-the Wikimedia team.
+The generic tool does not guess a Wikidata class or overwrite existing claims.
+Optional project configuration can provide a verified class and Commons
+category. The first release accepts contributor-created photographs only and
+requires an explicit free-license confirmation.
 
 - `DEFAULT_INSTANCE_OF_QID` — "instance of" target for new items
 - `COMMONS_CAMPAIGN_CATEGORY` — category applied to every upload

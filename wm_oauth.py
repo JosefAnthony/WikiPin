@@ -23,9 +23,13 @@ def _handshaker():
 
 
 def is_configured():
-    return (
-        config.OAUTH_CONSUMER_KEY.startswith("REPLACE") is False
-        and config.OAUTH_CONSUMER_SECRET.startswith("REPLACE") is False
+    key = config.OAUTH_CONSUMER_KEY.strip()
+    secret = config.OAUTH_CONSUMER_SECRET.strip()
+    return bool(
+        key
+        and secret
+        and not key.startswith("REPLACE")
+        and not secret.startswith("REPLACE")
     )
 
 

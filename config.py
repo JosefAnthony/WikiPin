@@ -57,9 +57,9 @@ TRUSTED_HOSTS = [
 ]
 
 # ---------------------------------------------------------------------------
-# Campaign identifier (used to tag every contribution)
+# Optional project metadata (the core tool does not require a campaign)
 # ---------------------------------------------------------------------------
-CAMPAIGN = "World Tourism Day Nigeria 2026"
+CAMPAIGN = os.environ.get("CAMPAIGN", "")
 
 # ---------------------------------------------------------------------------
 # Wikimedia OAuth configuration
@@ -102,26 +102,30 @@ USER_AGENT = (
 )
 
 # ---------------------------------------------------------------------------
-# Wikidata model (configurable until verified with the Wikimedia team)
-#
-# P31            -> instance of
-# P625           -> coordinate location
-# P18            -> image
-# P131           -> located in the administrative territorial entity
-#
-# The exact "instance of" value for a tourist site in Nigeria still needs to
-# be agreed with the Wikimedia team.  Until then we keep a sensible default.
+# Wikidata properties used by the contribution assistant.
 # ---------------------------------------------------------------------------
 PROP_INSTANCE_OF = "P31"
 PROP_COORDINATES = "P625"
 PROP_IMAGE = "P18"
 PROP_LOCATED_IN = "P131"
 
-# Default "instance of" target.  Q4970 = tourist attraction (placeholder).
-DEFAULT_INSTANCE_OF_QID = "Q4970"
+# No Wikidata class is assumed by the generic tool.  A deployment may provide
+# a verified value for a specific project, but an empty value is safest.
+DEFAULT_INSTANCE_OF_QID = os.environ.get("DEFAULT_INSTANCE_OF_QID", "").strip()
 
-# Commons category that captures all campaign uploads
-COMMONS_CAMPAIGN_CATEGORY = "Tourist sites in Nigeria"
+# Optional Commons category supplied by a project organizer.
+COMMONS_CAMPAIGN_CATEGORY = os.environ.get("COMMONS_CAMPAIGN_CATEGORY", "").strip()
+
+# The first release accepts contributor-created photos only.  The license is
+# still explicitly confirmed by the contributor in the submission form.
+ALLOWED_LICENSES = {
+    "CC BY-SA 4.0": "{{cc-by-sa-4.0}}",
+    "CC BY 4.0": "{{cc-by-4.0}}",
+    "CC0 1.0": "{{cc-zero}}",
+}
+DEFAULT_LICENSE = os.environ.get("DEFAULT_LICENSE", "CC BY-SA 4.0")
+if DEFAULT_LICENSE not in ALLOWED_LICENSES:
+    DEFAULT_LICENSE = "CC BY-SA 4.0"
 
 # ---------------------------------------------------------------------------
 # Live-write switch
@@ -142,9 +146,6 @@ LIVE_WM_WRITES = os.environ.get("LIVE_WM_WRITES", "0") == "1"
 # ---------------------------------------------------------------------------
 DEV_AUTH = os.environ.get("DEV_AUTH", "1") == "1"
 DEV_USERNAME = os.environ.get("DEV_USERNAME", "TestContributor")
-
-# License applied to all campaign uploads
-LICENSE_TEMPLATE = "{{selfcc-by-sa-4.0}}"
 
 # ---------------------------------------------------------------------------
 # Toolforge profile

@@ -70,6 +70,8 @@ def home():
         "index.html",
         submissions=db.list_submissions(),
         campaign=config.CAMPAIGN,
+        config_allowed_licenses=config.ALLOWED_LICENSES,
+        default_license=config.DEFAULT_LICENSE,
         session_username=identity.get("username") if identity else None,
     )
 
@@ -173,7 +175,9 @@ def wikidata_search():
     if not q:
         return jsonify({"results": []})
     try:
-        return jsonify({"results": wm_wikidata.search(q)})
+        latitude = request.args.get("latitude", type=float)
+        longitude = request.args.get("longitude", type=float)
+        return jsonify({"results": wm_wikidata.search(q, latitude=latitude, longitude=longitude)})
     except Exception as exc:
         return jsonify({"error": f"Wikidata search failed: {exc}"}), 502
 
@@ -191,11 +195,25 @@ def create_submission():
     latitude = form.get("latitude", "").strip()
     longitude = form.get("longitude", "").strip()
     qid = form.get("qid", "").strip() or None
+    qid_confirmed = form.get("qid_confirmed") == "1"
+    new_item_confirmed = form.get("new_item_confirmed") == "1"
+    license_name = form.get("license", config.DEFAULT_LICENSE).strip()
+    own_work = form.get("own_work") == "1"
     username = current_identity().get("username", "")
     photo = request.files.get("photo")
 
     if not name:
         return jsonify({"error": "Site name is required."}), 400
+    if not own_work:
+        return jsonify({
+            "error": "This first version accepts photos taken by the contributor."
+        }), 400
+    if license_name not in config.ALLOWED_LICENSES:
+        return jsonify({"error": "Please choose a supported free license."}), 400
+    if qid and not qid_confirmed:
+        return jsonify({"error": "Please confirm the selected Wikidata item."}), 400
+    if not qid and not new_item_confirmed:
+        return jsonify({"error": "Please confirm whether a new Wikidata item may be created."}), 400
     if not latitude or not longitude:
         return jsonify({"error": "Coordinates are required."}), 400
 
@@ -219,6 +237,7 @@ def create_submission():
     filename = f"{uuid.uuid4().hex}.{ext}"
     local_path = os.path.join(config.UPLOAD_FOLDER, filename)
     photo.save(local_path)
+    image_sha1 = wm_commons.sha1_file(local_path)
 
     width = height = None
     try:
@@ -238,9 +257,15 @@ def create_submission():
         "latitude": lat,
         "longitude": lon,
         "photo": filename,
+        "image_sha1": image_sha1,
+        "license": license_name,
+        "source": "Own work",
+        "author": username,
         "image_width": width,
         "image_height": height,
         "qid": qid,
+        "qid_confirmed": qid_confirmed,
+        "new_item_confirmed": new_item_confirmed,
         "commons_file": None,
         "commons_status": "PENDING",
         "wikidata_status": "PENDING",
@@ -262,12 +287,20 @@ def publish_submission(sid):
     if submission["username"] != current_identity().get("username"):
         return jsonify({"error": "You can only publish your own contributions."}), 403
 
+    if submission.get("license") not in config.ALLOWED_LICENSES:
+        return jsonify({"error": "This submission needs a valid free-license confirmation."}), 400
+    if submission.get("qid") and not submission.get("qid_confirmed"):
+        return jsonify({"error": "The Wikidata item must be confirmed before publishing."}), 400
+    if not submission.get("qid") and not submission.get("new_item_confirmed"):
+        return jsonify({"error": "Creating a new Wikidata item must be confirmed first."}), 400
+
     if not config.LIVE_WM_WRITES:
         db.update_submission(
             sid,
             commons_status="READY",
             wikidata_status="READY",
             combined_status="PENDING_LIVE_WRITE",
+            publish_error=None,
         )
         return jsonify({
             "ok": True,
@@ -282,36 +315,75 @@ def publish_submission(sid):
 
     session_auth = wm_oauth.authenticated_session(access_token)
 
-    # 1) Commons upload
-    filename = wm_commons.build_commons_filename(
-        submission["site_name"], submission["photo"].rsplit(".", 1)[-1].lower()
-    )
-    description = wm_commons.build_description_text(
-        submission["site_name"],
-        submission["description"],
-        (submission["latitude"], submission["longitude"]),
-        submission["username"],
-    )
     local_path = os.path.join(config.UPLOAD_FOLDER, submission["photo"])
-    commons_file = wm_commons.upload(session_auth, local_path, filename, description)
+    commons_file = submission.get("commons_file")
 
-    db.update_submission(sid, commons_file=commons_file, commons_status="UPLOADED")
+    # 1) Reuse an existing file or upload exactly once.
+    if not commons_file:
+        try:
+            image_sha1 = submission.get("image_sha1") or wm_commons.sha1_file(local_path)
+            duplicate = wm_commons.find_duplicate(session_auth, image_sha1)
+            if duplicate:
+                commons_file = duplicate
+                db.update_submission(
+                    sid,
+                    image_sha1=image_sha1,
+                    commons_file=commons_file,
+                    commons_status="DUPLICATE_REUSED",
+                    publish_error=None,
+                )
+            else:
+                filename = wm_commons.build_commons_filename(
+                    submission["site_name"], submission["photo"].rsplit(".", 1)[-1].lower()
+                )
+                description = wm_commons.build_description_text(
+                    submission["site_name"],
+                    submission["description"],
+                    (submission["latitude"], submission["longitude"]),
+                    submission["username"],
+                    submission["license"],
+                )
+                commons_file = wm_commons.upload(session_auth, local_path, filename, description)
+                db.update_submission(
+                    sid,
+                    image_sha1=image_sha1,
+                    commons_file=commons_file,
+                    commons_status="UPLOADED",
+                    publish_error=None,
+                )
+        except Exception as exc:
+            db.update_submission(sid, commons_status="FAILED", combined_status="FAILED", publish_error=str(exc))
+            return jsonify({"error": f"Commons publishing failed: {exc}"}), 502
 
     # 2) Wikidata create/update
-    qid, created = wm_wikidata.create_item(
-        access_token=access_token,
-        site_name=submission["site_name"],
-        description=submission["description"],
-        lat=submission["latitude"],
-        lon=submission["longitude"],
-        commons_file=commons_file,
-        qid=submission["qid"],
-    )
+    try:
+        qid, created = wm_wikidata.create_item(
+            access_token=access_token,
+            site_name=submission["site_name"],
+            description=submission["description"],
+            lat=submission["latitude"],
+            lon=submission["longitude"],
+            commons_file=commons_file,
+            qid=submission["qid"],
+        )
+    except Exception as exc:
+        db.update_submission(
+            sid,
+            commons_file=commons_file,
+            wikidata_status="FAILED",
+            combined_status="PARTIAL_COMMONS",
+            publish_error=str(exc),
+        )
+        return jsonify({
+            "error": f"Commons succeeded, but Wikidata publishing failed: {exc}",
+            "commons_file": commons_file,
+        }), 502
     db.update_submission(
         sid,
         qid=qid,
-        wikidata_status="UPDATED" if created else "CREATED",
+        wikidata_status="CREATED" if created else "UPDATED",
         combined_status="PUBLISHED",
+        publish_error=None,
     )
 
     return jsonify({

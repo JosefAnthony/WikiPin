@@ -68,19 +68,28 @@ $("#searchBtn").addEventListener("click", async () => {
   const q = $("#wdSearch").value.trim();
   const box = $("#wdResults");
   if (!q) return;
+  $("#qid").value = "";
+  $("#qidConfirmed").value = "0";
   box.textContent = "Searching Wikidata...";
   try {
-    const response = await fetch("/api/wikidata/search?q=" + encodeURIComponent(q));
+    const latitude = $("#latitude").value;
+    const longitude = $("#longitude").value;
+    const params = new URLSearchParams({q});
+    if (latitude && longitude) {
+      params.set("latitude", latitude);
+      params.set("longitude", longitude);
+    }
+    const response = await fetch("/api/wikidata/search?" + params.toString());
     const data = await response.json();
     if (!response.ok || data.error) throw new Error(data.error || "Search failed");
     if (!data.results.length) {
-      box.textContent = "No results found. Leave blank to create a new item on publish.";
+      box.textContent = "No likely match found. Confirm below if a new item is appropriate.";
       return;
     }
     box.innerHTML = data.results.map(x => `
       <div class="wd-result" data-qid="${escapeHtml(x.id)}">
         <b>${escapeHtml(x.label)}</b> (${escapeHtml(x.id)})
-        <small>${escapeHtml(x.description || "No description")}</small>
+        <small>${escapeHtml(x.description || "No description")}${x.match_distance_m != null ? " · about " + escapeHtml(x.match_distance_m) + " m away" : ""}</small>
       </div>
     `).join("");
     document.querySelectorAll(".wd-result").forEach(el => {
@@ -88,12 +97,26 @@ $("#searchBtn").addEventListener("click", async () => {
         document.querySelectorAll(".wd-result").forEach(x => x.classList.remove("selected"));
         el.classList.add("selected");
         $("#qid").value = el.dataset.qid;
+        $("#qidConfirmed").value = "1";
+        const newChoice = document.querySelector("#newItemChoice input");
+        if (newChoice) newChoice.checked = false;
       });
     });
   } catch (e) {
     box.textContent = e.message;
   }
 });
+
+const newItemCheckbox = document.querySelector("#newItemChoice input");
+if (newItemCheckbox) {
+  newItemCheckbox.addEventListener("change", () => {
+    if (newItemCheckbox.checked) {
+      $("#qid").value = "";
+      $("#qidConfirmed").value = "0";
+      document.querySelectorAll(".wd-result").forEach(x => x.classList.remove("selected"));
+    }
+  });
+}
 
 // ---- Submission ----------------------------------------------------------
 $("#submissionForm").addEventListener("submit", async e => {

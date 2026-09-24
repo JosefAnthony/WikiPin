@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS submissions (
     latitude REAL NOT NULL,
     longitude REAL NOT NULL,
     photo TEXT,
+    image_sha1 TEXT,
+    license TEXT,
+    source TEXT,
+    author TEXT,
     image_width INTEGER,
     image_height INTEGER,
     qid TEXT,
@@ -32,6 +36,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     commons_status TEXT,
     wikidata_status TEXT,
     combined_status TEXT,
+    qid_confirmed INTEGER NOT NULL DEFAULT 0,
+    new_item_confirmed INTEGER NOT NULL DEFAULT 0,
+    publish_error TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
@@ -48,6 +55,19 @@ def get_connection():
 def init_db():
     with closing(get_connection()) as conn:
         conn.executescript(SCHEMA)
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(submissions)")}
+        migrations = {
+            "image_sha1": "TEXT",
+            "license": "TEXT",
+            "source": "TEXT",
+            "author": "TEXT",
+            "qid_confirmed": "INTEGER NOT NULL DEFAULT 0",
+            "new_item_confirmed": "INTEGER NOT NULL DEFAULT 0",
+            "publish_error": "TEXT",
+        }
+        for column, definition in migrations.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE submissions ADD COLUMN {column} {definition}")
         conn.commit()
 
 
@@ -68,17 +88,22 @@ def create_submission(s):
             """
             INSERT INTO submissions (
                 id, user_id, username, campaign, site_name, site_type, description,
-                latitude, longitude, photo, image_width, image_height, qid,
-                commons_file, commons_status, wikidata_status, combined_status
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                latitude, longitude, photo, image_sha1, license, source, author,
+                image_width, image_height, qid, commons_file, commons_status,
+                wikidata_status, combined_status, qid_confirmed, new_item_confirmed,
+                publish_error
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 s["id"], s.get("user_id"), s.get("username"), s.get("campaign"),
                 s["site_name"], s.get("site_type"), s.get("description"),
-                s["latitude"], s["longitude"], s.get("photo"),
+                s["latitude"], s["longitude"], s.get("photo"), s.get("image_sha1"),
+                s.get("license"), s.get("source"), s.get("author"),
                 s.get("image_width"), s.get("image_height"), s.get("qid"),
                 s.get("commons_file"), s.get("commons_status"),
                 s.get("wikidata_status"), s.get("combined_status"),
+                int(bool(s.get("qid_confirmed"))), int(bool(s.get("new_item_confirmed"))),
+                s.get("publish_error"),
             ),
         )
         conn.commit()
