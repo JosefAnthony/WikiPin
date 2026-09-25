@@ -102,6 +102,28 @@ def _login(access_token):
     return WikibaseIntegrator(login=login)
 
 
+def _has_coordinate(entity, latitude, longitude):
+    for claim in entity.claims.get(config.PROP_COORDINATES):
+        datavalue = getattr(claim.mainsnak, "datavalue", None) or {}
+        value = datavalue.get("value", {})
+        if (
+            abs(float(value.get("latitude", 999)) - float(latitude)) < 0.000001
+            and abs(float(value.get("longitude", 999)) - float(longitude)) < 0.000001
+        ):
+            return True
+    return False
+
+
+def _has_image(entity, commons_file):
+    wanted = commons_file.removeprefix("File:").strip()
+    for claim in entity.claims.get(config.PROP_IMAGE):
+        datavalue = getattr(claim.mainsnak, "datavalue", None) or {}
+        value = str(datavalue.get("value", "")).removeprefix("File:").strip()
+        if value == wanted:
+            return True
+    return False
+
+
 def create_item(access_token, site_name, description, lat, lon, commons_file, qid=None):
     """Create or update a Wikidata item with campaign statements.
 
@@ -122,10 +144,9 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
         if description:
             entity.descriptions.set(language="en", value=description[:200])
 
-    # Never replace existing claims.  For existing items, only fill fields
-    # which are currently absent; a human remains responsible for ambiguous
-    # values and competing claims.
-    if not entity.claims.get(config.PROP_COORDINATES):
+    # Never replace existing claims. A confirmed contribution may add a new
+    # coordinate or image, but an exact retry must not create another claim.
+    if not _has_coordinate(entity, lat, lon):
         entity.claims.add(
             GlobeCoordinate(
                 prop_nr=config.PROP_COORDINATES,
@@ -135,7 +156,7 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
             )
         )
 
-    if commons_file and not entity.claims.get(config.PROP_IMAGE):
+    if commons_file and not _has_image(entity, commons_file):
         entity.claims.add(CommonsMedia(value=commons_file, prop_nr=config.PROP_IMAGE))
 
     # A class is project-specific and must be configured explicitly.  The
