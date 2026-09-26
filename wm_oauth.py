@@ -20,6 +20,13 @@ def _credential(value):
     return value.strip().strip('"').strip("'")
 
 
+def _token_dict(token):
+    """Convert mwoauth's named tuple or a session value to a dict."""
+    if isinstance(token, dict):
+        return {"key": token["key"], "secret": token["secret"]}
+    return {"key": token[0], "secret": token[1]}
+
+
 # ConsumerToken accepts (key, secret).
 _consumer = ConsumerToken(
     _credential(config.OAUTH_CONSUMER_KEY),
@@ -58,13 +65,14 @@ def complete_login(request_token_key, request_token_secret, response_qs):
     request_token = RequestToken(request_token_key, request_token_secret)
     handshaker = _handshaker()
     access_token = handshaker.complete(request_token, response_qs)
-    return access_token
+    return _token_dict(access_token)
 
 
 def identify(access_token):
     """Return the unified identity dict for the authenticated user."""
     handshaker = _handshaker()
-    return handshaker.identify(AccessToken(access_token["key"], access_token["secret"]))
+    token = _token_dict(access_token)
+    return handshaker.identify(AccessToken(token["key"], token["secret"]))
 
 
 def authenticated_session(access_token):
@@ -80,9 +88,10 @@ def mwoauth_client(access_token):
     """Build an OAuth1 client for requests from an access_token dict."""
     import requests_oauthlib
 
+    token = _token_dict(access_token)
     return requests_oauthlib.OAuth1(
         _credential(config.OAUTH_CONSUMER_KEY),
         client_secret=_credential(config.OAUTH_CONSUMER_SECRET),
-        resource_owner_key=access_token["key"],
-        resource_owner_secret=access_token["secret"],
+        resource_owner_key=token["key"],
+        resource_owner_secret=token["secret"],
     )
