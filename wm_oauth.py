@@ -14,8 +14,17 @@ from mwoauth import ConsumerToken, Handshaker, AccessToken
 
 import config
 
+
+def _credential(value):
+    """Normalize values copied into Toolforge envvars without logging them."""
+    return value.strip().strip('"').strip("'")
+
+
 # ConsumerToken accepts (key, secret).
-_consumer = ConsumerToken(config.OAUTH_CONSUMER_KEY, config.OAUTH_CONSUMER_SECRET)
+_consumer = ConsumerToken(
+    _credential(config.OAUTH_CONSUMER_KEY),
+    _credential(config.OAUTH_CONSUMER_SECRET),
+)
 
 
 def _handshaker():
@@ -23,8 +32,8 @@ def _handshaker():
 
 
 def is_configured():
-    key = config.OAUTH_CONSUMER_KEY.strip()
-    secret = config.OAUTH_CONSUMER_SECRET.strip()
+    key = _credential(config.OAUTH_CONSUMER_KEY)
+    secret = _credential(config.OAUTH_CONSUMER_SECRET)
     return bool(
         key
         and secret
@@ -71,8 +80,8 @@ def mwoauth_client(access_token):
     import requests_oauthlib
 
     return requests_oauthlib.OAuth1(
-        config.OAUTH_CONSUMER_KEY,
-        client_secret=config.OAUTH_CONSUMER_SECRET,
+        _credential(config.OAUTH_CONSUMER_KEY),
+        client_secret=_credential(config.OAUTH_CONSUMER_SECRET),
         resource_owner_key=access_token["key"],
         resource_owner_secret=access_token["secret"],
     )
