@@ -135,11 +135,17 @@ def login_callback():
     req_key = session.pop("req_key", None)
     req_secret = session.pop("req_secret", None)
     verifier = request.args.get("oauth_verifier")
-    if not (req_key and req_secret and verifier):
+    callback_key = request.args.get("oauth_token")
+    if not (req_key and req_secret and verifier and callback_key):
         flash("OAuth callback missing required parameters.")
         return redirect(url_for("home"))
+    if callback_key != req_key:
+        flash("OAuth callback did not match the login request.")
+        return redirect(url_for("home"))
     try:
-        access_token = wm_oauth.complete_login(req_key, req_secret, verifier)
+        access_token = wm_oauth.complete_login(
+            req_key, req_secret, request.query_string
+        )
         identity = wm_oauth.identify(access_token)
         session["identity"] = {
             "username": identity.get("username"),

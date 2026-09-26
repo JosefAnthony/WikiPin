@@ -49,14 +49,15 @@ def authorization_url(callback_url):
     return redirect, request_token.key, request_token.secret
 
 
-def complete_login(request_token_key, request_token_secret, oauth_verifier):
-    """Exchange the verifier for an AccessToken."""
-    # mwoauth needs the original RequestToken (key+secret) plus the verifier.
+def complete_login(request_token_key, request_token_secret, response_qs):
+    """Exchange the complete OAuth callback query string for an access token."""
+    # mwoauth needs the original RequestToken plus the full callback query
+    # string, not just the oauth_verifier value.
     from mwoauth import RequestToken
 
     request_token = RequestToken(request_token_key, request_token_secret)
     handshaker = _handshaker()
-    access_token = handshaker.complete(request_token, oauth_verifier)
+    access_token = handshaker.complete(request_token, response_qs)
     return access_token
 
 
