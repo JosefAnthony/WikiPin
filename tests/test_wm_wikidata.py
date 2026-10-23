@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from wikibaseintegrator.wbi_exceptions import MWApiError
+
 import wm_wikidata
 
 
@@ -42,15 +44,16 @@ class FakeEntity:
 
 
 class FakeItem:
-    def __init__(self, existing=None):
+    def __init__(self, existing=None, new_entity=None):
         self.existing = existing
-        self.new_entity = None
+        self.new_entity = new_entity
 
     def get(self, entity_id=None, **kwargs):
         return self.existing
 
     def new(self):
-        self.new_entity = FakeEntity()
+        if self.new_entity is None:
+            self.new_entity = FakeEntity()
         return self.new_entity
 
 
@@ -101,6 +104,25 @@ class CreateItemTests(unittest.TestCase):
             existing.descriptions.values["en"],
             "local parish of the Redeemed Christian Church of God in Nigeria",
         )
+
+    def test_permission_error_suggests_signing_in_again(self):
+        entity = FakeEntity()
+
+        def fail_write(**kwargs):
+            raise MWApiError(
+                {
+                    "code": "permissiondenied",
+                    "info": "You do not have the permissions needed to carry out this action.",
+                }
+            )
+
+        entity.write = fail_write
+        fake_item = FakeItem(new_entity=entity)
+
+        with self.assertRaises(RuntimeError) as raised:
+            self._create(fake_item)
+
+        self.assertIn("sign out and sign in again", str(raised.exception))
 
     def test_existing_label_and_description_are_not_overwritten(self):
         existing = FakeEntity(

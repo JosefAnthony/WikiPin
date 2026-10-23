@@ -13,7 +13,7 @@ try:
     from wikibaseintegrator import WikibaseIntegrator, wbi_login
     from wikibaseintegrator.datatypes import Item, GlobeCoordinate, CommonsMedia
     from wikibaseintegrator.wbi_config import config as wbi_config
-    from wikibaseintegrator.wbi_exceptions import MaxRetriesReachedException
+    from wikibaseintegrator.wbi_exceptions import MaxRetriesReachedException, MWApiError
     _WBI = True
 except Exception:  # pragma: no cover - dependency may be missing
     _WBI = False
@@ -187,6 +187,13 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
         raise RuntimeError(
             "Wikidata is currently busy (database lag). Please try publishing again in a minute."
         ) from exc
+    except MWApiError as exc:
+        message = str(exc)
+        if "permission" in message.lower():
+            raise RuntimeError(
+                "Wikimedia did not allow the Wikidata edit. Please sign out and sign in again, then retry."
+            ) from exc
+        raise RuntimeError(f"Wikidata rejected the edit: {message}") from exc
     return entity.id, (qid is None)
 
 
