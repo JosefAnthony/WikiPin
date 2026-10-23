@@ -142,12 +142,21 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
 
     wbi = _login(access_token)
 
-    try:
-        entity = wbi.item.get(entity_id=qid, **_WRITE_KWARGS) if qid else wbi.item.new()
-    except MaxRetriesReachedException as exc:
-        raise RuntimeError(
-            "Wikidata is currently busy (database lag). Please try publishing again in a minute."
-        ) from exc
+    if qid:
+        try:
+            entity = wbi.item.get(entity_id=qid, **_WRITE_KWARGS)
+        except MaxRetriesReachedException as exc:
+            raise RuntimeError(
+                "Wikidata is currently busy (database lag). Please try publishing again in a minute."
+            ) from exc
+        # Repair items created before labels/descriptions were written, but
+        # never overwrite an existing community-provided label/description.
+        if not entity.labels.get(language="en"):
+            entity.labels.set(language="en", value=site_name)
+        if description and not entity.descriptions.get(language="en"):
+            entity.descriptions.set(language="en", value=description[:200])
+    else:
+        entity = wbi.item.new()
         entity.labels.set(language="en", value=site_name)
         if description:
             entity.descriptions.set(language="en", value=description[:200])
