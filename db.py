@@ -116,6 +116,13 @@ def update_submission(sid, **fields):
         conn.commit()
 
 
+def delete_submission(sid):
+    with closing(get_connection()) as conn:
+        cur = conn.execute("DELETE FROM submissions WHERE id = ?", (sid,))
+        conn.commit()
+        return cur.rowcount > 0
+
+
 def get_submission(sid):
     with closing(get_connection()) as conn:
         row = conn.execute("SELECT * FROM submissions WHERE id = ?", (sid,)).fetchone()

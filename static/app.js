@@ -6,6 +6,30 @@ function escapeHtml(value) {
   }[c]));
 }
 
+// ---- Button loading state ------------------------------------------------
+function setButtonLoading(button, isLoading, label) {
+  if (!button) return;
+  if (isLoading) {
+    if (!button.dataset.originalHtml) {
+      button.dataset.originalHtml = button.innerHTML;
+    }
+    button.disabled = true;
+    button.classList.add("is-loading");
+    button.setAttribute("aria-busy", "true");
+    button.innerHTML =
+      '<span class="spinner" aria-hidden="true"></span>' +
+      escapeHtml(label || "Working...");
+  } else {
+    button.disabled = false;
+    button.classList.remove("is-loading");
+    button.setAttribute("aria-busy", "false");
+    if (button.dataset.originalHtml) {
+      button.innerHTML = button.dataset.originalHtml;
+      delete button.dataset.originalHtml;
+    }
+  }
+}
+
 // ---- Auth state ----------------------------------------------------------
 async function checkAuth() {
   const authArea = $("#authArea");
@@ -45,19 +69,23 @@ $("#photo").addEventListener("change", () => {
 // ---- Geolocation ---------------------------------------------------------
 $("#locationBtn").addEventListener("click", () => {
   const msg = $("#locationMessage");
+  const btn = $("#locationBtn");
   if (!navigator.geolocation) {
     msg.textContent = "Your browser does not support geolocation.";
     return;
   }
   msg.textContent = "Getting your location...";
+  setButtonLoading(btn, true, "Locating...");
   navigator.geolocation.getCurrentPosition(
     pos => {
       $("#latitude").value = pos.coords.latitude.toFixed(7);
       $("#longitude").value = pos.coords.longitude.toFixed(7);
       msg.textContent = `Location captured (accuracy about ${Math.round(pos.coords.accuracy)} m).`;
+      setButtonLoading(btn, false);
     },
     err => {
       msg.textContent = "Could not get location: " + err.message;
+      setButtonLoading(btn, false);
     },
     {enableHighAccuracy:true, timeout:15000, maximumAge:0}
   );
@@ -67,10 +95,12 @@ $("#locationBtn").addEventListener("click", () => {
 $("#searchBtn").addEventListener("click", async () => {
   const q = $("#wdSearch").value.trim();
   const box = $("#wdResults");
+  const btn = $("#searchBtn");
   if (!q) return;
   $("#qid").value = "";
   $("#qidConfirmed").value = "0";
   box.textContent = "Searching Wikidata...";
+  setButtonLoading(btn, true, "Searching...");
   try {
     const latitude = $("#latitude").value;
     const longitude = $("#longitude").value;
@@ -104,6 +134,8 @@ $("#searchBtn").addEventListener("click", async () => {
     });
   } catch (e) {
     box.textContent = e.message;
+  } finally {
+    setButtonLoading(btn, false);
   }
 });
 
@@ -122,7 +154,9 @@ if (newItemCheckbox) {
 $("#submissionForm").addEventListener("submit", async e => {
   e.preventDefault();
   const message = $("#message");
+  const submitBtn = e.target.querySelector('button[type="submit"]');
   message.textContent = "Saving contribution...";
+  setButtonLoading(submitBtn, true, "Saving...");
   try {
     const response = await fetch("/api/submissions", {
       method:"POST",
@@ -133,6 +167,7 @@ $("#submissionForm").addEventListener("submit", async e => {
     message.textContent = "✓ Contribution saved. You can now publish it to Commons and Wikidata.";
     setTimeout(() => location.reload(), 900);
   } catch (err) {
+    setButtonLoading(submitBtn, false);
     if (err.message === "Authentication required.") {
       message.textContent = "Please sign in with Wikimedia before submitting.";
     } else {
@@ -146,8 +181,7 @@ document.addEventListener("click", async e => {
   const btn = e.target.closest(".publish-btn");
   if (!btn) return;
   const sid = btn.dataset.sid;
-  btn.disabled = true;
-  btn.textContent = "Publishing...";
+  setButtonLoading(btn, true, "Publishing...");
   try {
     const res = await fetch(`/api/submissions/${sid}/publish`, {method:"POST"});
     const data = await res.json();
@@ -155,8 +189,27 @@ document.addEventListener("click", async e => {
     alert(data.note || `Published! Commons: ${data.commons_file}, Wikidata: ${data.qid}`);
     location.reload();
   } catch (err) {
-    btn.disabled = false;
-    btn.textContent = "Publish to Commons + Wikidata";
+    setButtonLoading(btn, false);
+    alert("Error: " + err.message);
+  }
+});
+
+// ---- Cancel saved contribution -------------------------------------------
+document.addEventListener("click", async e => {
+  const btn = e.target.closest(".cancel-btn");
+  if (!btn) return;
+  if (!confirm("Cancel this saved contribution? The photo and its data will be removed.")) {
+    return;
+  }
+  const sid = btn.dataset.sid;
+  setButtonLoading(btn, true, "Cancelling...");
+  try {
+    const res = await fetch(`/api/submissions/${sid}`, {method:"DELETE"});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Cancel failed.");
+    location.reload();
+  } catch (err) {
+    setButtonLoading(btn, false);
     alert("Error: " + err.message);
   }
 });

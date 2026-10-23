@@ -4,3 +4,11 @@
 
 .flash{background:#fff7e6;border:1px solid #f0c36d;border-radius:10px;padding:13px 16px;margin:18px 0}.flash p{margin:4px 0;color:#5a4a1f}
  .check-label{display:flex!important;align-items:flex-start;gap:9px;font-weight:400!important}.check-label input{display:inline-block;width:auto;margin:3px 0 0}
+
+.submission-actions{display:flex;gap:8px;margin-top:12px;align-items:stretch}
+.submission-actions .publish-btn{flex:1;width:auto;margin-top:0}
+.cancel-btn{background:#fdecea;color:#b3261e;border:1px solid #f5c6c2;white-space:nowrap}
+.spinner{display:inline-block;width:14px;height:14px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;box-sizing:border-box;vertical-align:-2px;animation:wmt-spin .7s linear infinite}
+.button.is-loading{opacity:.85;cursor:wait}
+.button:disabled{cursor:wait}
+@keyframes wmt-spin{to{transform:rotate(360deg)}}

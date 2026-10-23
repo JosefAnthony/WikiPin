@@ -152,7 +152,12 @@
             <span>Status: {{ s.combined_status }}</span>
           </div>
           {% if s.username and s.username == session_username %}
-          <button class="button publish-btn" data-sid="{{ s.id }}">Publish to Commons + Wikidata</button>
+          <div class="submission-actions">
+            <button class="button publish-btn" data-sid="{{ s.id }}">Publish to Commons + Wikidata</button>
+            {% if not s.commons_file and s.combined_status not in ['PUBLISHED', 'PARTIAL_COMMONS'] %}
+            <button class="button cancel-btn" data-sid="{{ s.id }}">Cancel</button>
+            {% endif %}
+          </div>
           {% endif %}
         </div>
       </article>

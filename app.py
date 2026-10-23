@@ -281,6 +281,37 @@ def create_submission():
     return jsonify({"ok": True, "submission": submission})
 
 
+@app.delete("/api/submissions/<sid>")
+@requires_auth
+def cancel_submission(sid):
+    """Remove a saved contribution that has not been published yet."""
+    submission = db.get_submission(sid)
+    if not submission:
+        return jsonify({"error": "Submission not found."}), 404
+
+    if submission["username"] != current_identity().get("username"):
+        return jsonify({"error": "You can only cancel your own contributions."}), 403
+
+    if submission.get("commons_file") or submission.get("combined_status") in (
+        "PUBLISHED",
+        "PARTIAL_COMMONS",
+    ):
+        return jsonify({
+            "error": "This contribution has already been published and cannot be cancelled."
+        }), 400
+
+    db.delete_submission(sid)
+
+    photo = os.path.basename(submission.get("photo") or "")
+    if photo:
+        try:
+            os.remove(os.path.join(config.UPLOAD_FOLDER, photo))
+        except OSError:
+            pass
+
+    return jsonify({"ok": True})
+
+
 @app.post("/api/submissions/<sid>/publish")
 @requires_auth
 def publish_submission(sid):
