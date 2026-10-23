@@ -13,9 +13,15 @@ try:
     from wikibaseintegrator import WikibaseIntegrator, wbi_login
     from wikibaseintegrator.datatypes import Item, GlobeCoordinate, CommonsMedia
     from wikibaseintegrator.wbi_config import config as wbi_config
+    from wikibaseintegrator.wbi_exceptions import MaxRetriesReachedException
     _WBI = True
 except Exception:  # pragma: no cover - dependency may be missing
     _WBI = False
+
+# Keep a publish request short. The library defaults to 1000 retries with
+# 60-second sleeps, which leaves a browser request spinning for hours when
+# Wikidata reports database lag (maxlag).
+_WRITE_KWARGS = {"max_retries": 3, "retry_after": 2, "timeout": 30}
 
 
 def _setup_config():
@@ -136,10 +142,12 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
 
     wbi = _login(access_token)
 
-    if qid:
-        entity = wbi.item.get(entity_id=qid)
-    else:
-        entity = wbi.item.new()
+    try:
+        entity = wbi.item.get(entity_id=qid, **_WRITE_KWARGS) if qid else wbi.item.new()
+    except MaxRetriesReachedException as exc:
+        raise RuntimeError(
+            "Wikidata is currently busy (database lag). Please try publishing again in a minute."
+        ) from exc
         entity.labels.set(language="en", value=site_name)
         if description:
             entity.descriptions.set(language="en", value=description[:200])
@@ -164,7 +172,12 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
     if config.DEFAULT_INSTANCE_OF_QID and not entity.claims.get(config.PROP_INSTANCE_OF):
         entity.claims.add(Item(value=config.DEFAULT_INSTANCE_OF_QID, prop_nr=config.PROP_INSTANCE_OF))
 
-    entity.write()
+    try:
+        entity.write(**_WRITE_KWARGS)
+    except MaxRetriesReachedException as exc:
+        raise RuntimeError(
+            "Wikidata is currently busy (database lag). Please try publishing again in a minute."
+        ) from exc
     return entity.id, (qid is None)
 
 

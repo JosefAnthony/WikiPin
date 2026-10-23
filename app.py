@@ -419,6 +419,17 @@ def publish_submission(sid):
             db.update_submission(sid, commons_status="FAILED", combined_status="FAILED", publish_error=str(exc))
             return jsonify({"error": f"Commons publishing failed: {exc}"}), 502
 
+    # Commons is done; record that even if the Wikidata call is slow or the
+    # worker is interrupted, a retry will resume at Wikidata instead of
+    # uploading the image twice.
+    db.update_submission(
+        sid,
+        commons_file=commons_file,
+        wikidata_status="PENDING",
+        combined_status="PARTIAL_COMMONS",
+        publish_error=None,
+    )
+
     # 2) Wikidata create/update
     try:
         qid, created = wm_wikidata.create_item(

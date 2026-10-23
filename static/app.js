@@ -219,8 +219,13 @@ document.addEventListener("click", async e => {
   if (!btn) return;
   const sid = btn.dataset.sid;
   setButtonLoading(btn, true, "Publishing...");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120000);
   try {
-    const res = await fetch(`/api/submissions/${sid}/publish`, {method:"POST"});
+    const res = await fetch(`/api/submissions/${sid}/publish`, {
+      method: "POST",
+      signal: controller.signal
+    });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Publish failed.");
     toast(
@@ -230,7 +235,13 @@ document.addEventListener("click", async e => {
     setTimeout(() => location.reload(), 2200);
   } catch (err) {
     setButtonLoading(btn, false);
-    toast("Error: " + err.message, "error");
+    if (err.name === "AbortError") {
+      toast("Publishing is taking too long. Refresh the page to check the result.", "warning");
+    } else {
+      toast("Error: " + err.message, "error");
+    }
+  } finally {
+    clearTimeout(timer);
   }
 });
 
