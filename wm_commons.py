@@ -69,15 +69,18 @@ def build_description_text(site_name, description, coordinates, username, licens
     lines = [
         "=={{int:filedesc}}==",
         "{{Information",
-        f"|description={{en|1={site_name}. {description}}}",
+        f"|description={{{{en|1={site_name}. {description}}}}}",
         "|date={{subst:CURRENTTIMESTAMP}}",
-        f"|source={{own}}",
+        "|source={{own}}",
         f"|author=[[User:{username}|{username}]]",
-        f"|permission={config.ALLOWED_LICENSES[license_name]}",
+        "|permission=",
         "|other versions=",
         "}}",
         "",
         f"{{{{Location dec|{location}}}}}",
+        "",
+        "=={{int:license-header}}==",
+        config.ALLOWED_LICENSES[license_name],
         "",
     ]
     if config.COMMONS_CAMPAIGN_CATEGORY:
