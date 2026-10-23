@@ -48,17 +48,20 @@ def find_duplicate(session, image_sha1):
     return rows[0].get("name") if rows else None
 
 
-def _sanitize_name(value):
+def _sanitize_name(value, limit=180):
     """Match MediaWiki title normalization so uploads avoid badfilename."""
     cleaned = "".join(c if (c.isalnum() or c in " -_") else " " for c in value)
     cleaned = re.sub(r"[\s_]+", "_", cleaned).strip("_")
-    return cleaned[:180]
+    cleaned = cleaned.encode("utf-8")[:limit].decode("utf-8", "ignore").strip("_")
+    if cleaned and cleaned[0].isalpha():
+        cleaned = cleaned[0].upper() + cleaned[1:]
+    return cleaned
 
 
 def build_commons_filename(site_name, extension):
     safe = _sanitize_name(site_name) or "Tourist_site"
     if config.CAMPAIGN:
-        campaign = _sanitize_name(config.CAMPAIGN)
+        campaign = _sanitize_name(config.CAMPAIGN, limit=40)
         if campaign:
             safe = f"{safe}_-_{campaign}"
     return f"{safe}.{extension.lower()}"
