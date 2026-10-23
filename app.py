@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 from PIL import Image
 import os
 import json
+import sqlite3
 import uuid
 
 import config
@@ -245,6 +246,21 @@ def create_submission():
     photo.save(local_path)
     image_sha1 = wm_commons.sha1_file(local_path)
 
+    duplicate = db.find_submission_by_image_sha1(image_sha1)
+    if duplicate:
+        try:
+            os.remove(local_path)
+        except OSError:
+            pass
+        if duplicate.get("username") != username:
+            message = "This photo has already been submitted."
+        elif duplicate.get("commons_file") or duplicate.get("combined_status") == "PUBLISHED":
+            message = "This photo has already been published, so it cannot be saved again."
+        else:
+            message = ("This photo has already been saved. Cancel the existing "
+                       "contribution before saving it again.")
+        return jsonify({"error": message, "duplicate": True}), 409
+
     width = height = None
     try:
         with Image.open(local_path) as img:
@@ -277,7 +293,18 @@ def create_submission():
         "wikidata_status": "PENDING",
         "combined_status": "SAVED",
     }
-    db.create_submission(submission)
+    try:
+        db.create_submission(submission)
+    except sqlite3.IntegrityError:
+        try:
+            os.remove(local_path)
+        except OSError:
+            pass
+        return jsonify({
+            "error": "This photo has already been saved.",
+            "duplicate": True,
+        }), 409
+
     return jsonify({"ok": True, "submission": submission})
 
 

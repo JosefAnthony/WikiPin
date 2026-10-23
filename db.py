@@ -52,6 +52,18 @@ def get_connection():
     return conn
 
 
+def ensure_image_unique_index(conn):
+    """Enforce image deduplication at the database level when possible."""
+    try:
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_image_sha1 "
+            "ON submissions(image_sha1) WHERE image_sha1 IS NOT NULL"
+        )
+    except sqlite3.IntegrityError:
+        # Existing duplicate rows prevent the index; the app also checks in code.
+        pass
+
+
 def init_db():
     with closing(get_connection()) as conn:
         conn.executescript(SCHEMA)
@@ -68,6 +80,7 @@ def init_db():
         for column, definition in migrations.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE submissions ADD COLUMN {column} {definition}")
+        ensure_image_unique_index(conn)
         conn.commit()
 
 
@@ -120,7 +133,21 @@ def delete_submission(sid):
     with closing(get_connection()) as conn:
         cur = conn.execute("DELETE FROM submissions WHERE id = ?", (sid,))
         conn.commit()
+        if cur.rowcount:
+            ensure_image_unique_index(conn)
+            conn.commit()
         return cur.rowcount > 0
+
+
+def find_submission_by_image_sha1(image_sha1):
+    if not image_sha1:
+        return None
+    with closing(get_connection()) as conn:
+        row = conn.execute(
+            "SELECT * FROM submissions WHERE image_sha1 = ? ORDER BY created_at ASC LIMIT 1",
+            (image_sha1,),
+        ).fetchone()
+        return dict(row) if row else None
 
 
 def get_submission(sid):
