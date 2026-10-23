@@ -12,3 +12,22 @@
 .button.is-loading{opacity:.85;cursor:wait}
 .button:disabled{cursor:wait}
 @keyframes wmt-spin{to{transform:rotate(360deg)}}
+
+.toast-area{position:fixed;right:18px;bottom:18px;z-index:1000;display:flex;flex-direction:column;gap:10px;max-width:min(390px,calc(100vw - 36px))}
+.toast{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:10px;background:#17202a;color:#fff;font-size:14px;line-height:1.45;box-shadow:0 8px 24px #0003;animation:wmt-toast-in .2s ease-out}
+.toast span{flex:1;white-space:pre-line}
+.toast-success{background:#1f5f3a}
+.toast-error{background:#8c2c24}
+.toast-warning{background:#8a5a00}
+.toast-close{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;padding:0;cursor:pointer;opacity:.8}
+.toast-close:hover{opacity:1}
+@keyframes wmt-toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+.modal{border:0;border-radius:14px;padding:0;max-width:min(440px,calc(100vw - 36px));box-shadow:0 20px 60px #0005;color:#17202a}
+.modal::backdrop{background:#0006}
+.modal-card{padding:22px;margin:0}
+.modal-card h2{margin:0 0 8px;font-size:20px}
+.modal-card p{margin:0 0 18px;color:#46505a;white-space:pre-line}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px}
+.modal-actions .button,.modal-actions .button.primary{width:auto;margin-top:0}
+.button.danger{background:#b3261e;color:#fff;border-color:#b3261e}

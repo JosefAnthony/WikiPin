@@ -168,6 +168,19 @@
   </section>
 </main>
 
+<div id="toastArea" class="toast-area" aria-live="polite"></div>
+
+<dialog id="confirmDialog" class="modal" aria-labelledby="confirmTitle">
+  <form method="dialog" class="modal-card">
+    <h2 id="confirmTitle">Please confirm</h2>
+    <p id="confirmMessage"></p>
+    <div class="modal-actions">
+      <button type="submit" id="confirmCancel" class="button" value="cancel">Cancel</button>
+      <button type="submit" id="confirmOk" class="button primary danger" value="confirm">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

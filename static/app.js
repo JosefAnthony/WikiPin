@@ -30,6 +30,43 @@ function setButtonLoading(button, isLoading, label) {
   }
 }
 
+// ---- In-page notifications -----------------------------------------------
+function toast(message, type = "info") {
+  const area = document.getElementById("toastArea");
+  if (!area) return;
+  const el = document.createElement("div");
+  el.className = "toast toast-" + type;
+  el.setAttribute("role", type === "error" ? "alert" : "status");
+  const text = document.createElement("span");
+  text.textContent = message;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.setAttribute("aria-label", "Dismiss notification");
+  close.textContent = "\u00d7";
+  close.addEventListener("click", () => el.remove());
+  el.append(text, close);
+  area.appendChild(el);
+  setTimeout(() => el.remove(), 7000);
+}
+
+function confirmDialog(message, options = {}) {
+  const dialog = document.getElementById("confirmDialog");
+  if (!dialog) return Promise.resolve(false);
+  document.getElementById("confirmTitle").textContent = options.title || "Please confirm";
+  document.getElementById("confirmMessage").textContent = message;
+  const ok = document.getElementById("confirmOk");
+  const cancel = document.getElementById("confirmCancel");
+  ok.textContent = options.confirmLabel || "Confirm";
+  cancel.textContent = options.cancelLabel || "Cancel";
+  ok.classList.toggle("danger", options.danger !== false);
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {once: true});
+  });
+}
+
 // ---- Auth state ----------------------------------------------------------
 async function checkAuth() {
   const authArea = $("#authArea");
@@ -186,11 +223,14 @@ document.addEventListener("click", async e => {
     const res = await fetch(`/api/submissions/${sid}/publish`, {method:"POST"});
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Publish failed.");
-    alert(data.note || `Published! Commons: ${data.commons_file}, Wikidata: ${data.qid}`);
-    location.reload();
+    toast(
+      data.note || `Published! Commons: ${data.commons_file} · Wikidata: ${data.qid}`,
+      data.note ? "warning" : "success"
+    );
+    setTimeout(() => location.reload(), 2200);
   } catch (err) {
     setButtonLoading(btn, false);
-    alert("Error: " + err.message);
+    toast("Error: " + err.message, "error");
   }
 });
 
@@ -198,18 +238,26 @@ document.addEventListener("click", async e => {
 document.addEventListener("click", async e => {
   const btn = e.target.closest(".cancel-btn");
   if (!btn) return;
-  if (!confirm("Cancel this saved contribution? The photo and its data will be removed.")) {
-    return;
-  }
   const sid = btn.dataset.sid;
-  setButtonLoading(btn, true, "Cancelling...");
+  const ok = await confirmDialog(
+    "The photo and its data will be permanently removed.",
+    {
+      title: "Remove saved contribution?",
+      confirmLabel: "Remove",
+      cancelLabel: "Keep",
+      danger: true
+    }
+  );
+  if (!ok) return;
+  setButtonLoading(btn, true, "Removing...");
   try {
     const res = await fetch(`/api/submissions/${sid}`, {method:"DELETE"});
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Cancel failed.");
-    location.reload();
+    toast("Saved contribution removed.", "success");
+    setTimeout(() => location.reload(), 900);
   } catch (err) {
     setButtonLoading(btn, false);
-    alert("Error: " + err.message);
+    toast("Error: " + err.message, "error");
   }
 });
