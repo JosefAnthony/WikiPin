@@ -11,6 +11,8 @@ import requests
 
 import config
 
+DEFAULT_UPLOAD_COMMENT = "Uploaded using Naija Wiki Tourist Mapper"
+
 
 def sha1_file(photo_path):
     digest = hashlib.sha1()
@@ -100,14 +102,18 @@ def _csrf_token(session):
     return token
 
 
-def _post_upload(session, token, photo_path, filename, description, filekey=None):
+def _post_upload(
+    session, token, photo_path, filename, description, comment, filekey=None
+):
     data = {
         "action": "upload",
         "format": "json",
         "token": token,
         "filename": filename,
-        "comment": description or "Uploading a tourist site photo.",
-        "text": description or "",
+        # `comment` is the short file-history summary. Never put the
+        # description wikitext here; that belongs in `text`.
+        "comment": comment,
+        "text": description,
     }
     if filekey:
         # Complete an upload MediaWiki already stashed (for example after a warning).
@@ -123,10 +129,17 @@ def _post_upload(session, token, photo_path, filename, description, filekey=None
     return response.json()
 
 
-def upload(session, photo_path, filename, description):
-    """Upload a file to Commons. Returns the final page title on success."""
+def upload(session, photo_path, filename, description, comment=None):
+    """Upload a file to Commons. Returns the final page title on success.
+
+    `description` is the full file-page wikitext (stored via `text`), while
+    `comment` is the short upload-log summary shown in file history.
+    """
+    comment = comment or DEFAULT_UPLOAD_COMMENT
     token = _csrf_token(session)
-    payload = _post_upload(session, token, photo_path, filename, description)
+    payload = _post_upload(
+        session, token, photo_path, filename, description, comment
+    )
     if "error" in payload:
         raise RuntimeError(f"Commons upload failed: {payload['error']}")
 
@@ -145,6 +158,7 @@ def upload(session, photo_path, filename, description):
             photo_path,
             corrected,
             description,
+            comment,
             filekey=result["filekey"],
         )
         if "error" in payload:
