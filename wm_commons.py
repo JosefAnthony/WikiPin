@@ -5,21 +5,11 @@ requests.  A meaningful filename, description, author/source, license and
 campaign category are applied.
 """
 import hashlib
+import json
 import re
 import requests
 
 import config
-
-
-def _format_declination(latitude, longitude):
-    lat_dir = "N" if latitude >= 0 else "S"
-    lon_dir = "E" if longitude >= 0 else "W"
-    return {
-        "lat": f"{abs(latitude):.6f}",
-        "lon": f"{abs(longitude):.6f}",
-        "lat_dir": lat_dir,
-        "lon_dir": lon_dir,
-    }
 
 
 def sha1_file(photo_path):
@@ -68,17 +58,10 @@ def build_commons_filename(site_name, extension):
 
 
 def build_description_text(site_name, description, coordinates, username, license_name):
-    coords = _format_declination(coordinates[0], coordinates[1])
-    location = "|".join(
-        [
-            str(coordinates[0]),
-            str(coordinates[1]),
-            coords["lat"],
-            coords["lon"],
-            coords["lat_dir"],
-            coords["lon_dir"],
-        ]
-    )
+    # {{Location dec}} takes decimal latitude and longitude only. Extra
+    # positional arguments are parsed as attributes/Wikidata/bare flags and
+    # produce "coordinates are missing or not numeric" on the file page.
+    location = f"{coordinates[0]}|{coordinates[1]}"
     lines = [
         "=={{int:filedesc}}==",
         "{{Information",
@@ -174,3 +157,191 @@ def upload(session, photo_path, filename, description):
     if result.get("result") != "Success":
         raise RuntimeError(f"Commons upload did not succeed: {payload}")
     return result.get("filename") or corrected or filename
+
+
+def _get_json(session, params):
+    response = session.get(
+        config.COMMONS_API, params={**params, "format": "json"}, timeout=30
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _post_json(session, data):
+    response = session.post(
+        config.COMMONS_API, data={**data, "format": "json"}, timeout=60
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _has_item_claim(claims, qid):
+    for claim in claims:
+        value = claim.get("mainsnak", {}).get("datavalue", {}).get("value", {})
+        if isinstance(value, dict) and value.get("id") == qid:
+            return True
+    return False
+
+
+def _has_coordinate_claim(claims, coordinates):
+    latitude, longitude = float(coordinates[0]), float(coordinates[1])
+    for claim in claims:
+        value = claim.get("mainsnak", {}).get("datavalue", {}).get("value", {})
+        if not isinstance(value, dict):
+            continue
+        try:
+            if (
+                abs(float(value.get("latitude")) - latitude) < 0.000001
+                and abs(float(value.get("longitude")) - longitude) < 0.000001
+            ):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def _item_claim(prop, qid):
+    return {
+        "mainsnak": {
+            "snaktype": "value",
+            "property": prop,
+            "datavalue": {
+                "value": {
+                    "entity-type": "item",
+                    "numeric-id": int(qid.lstrip("Qq")),
+                    "id": qid,
+                },
+                "type": "wikibase-entityid",
+            },
+        },
+        "type": "statement",
+        "rank": "normal",
+    }
+
+
+def _coordinate_claim(prop, coordinates):
+    return {
+        "mainsnak": {
+            "snaktype": "value",
+            "property": prop,
+            "datavalue": {
+                "value": {
+                    "latitude": float(coordinates[0]),
+                    "longitude": float(coordinates[1]),
+                    "altitude": None,
+                    "precision": 0.0001,
+                    "globe": "http://www.wikidata.org/entity/Q2",
+                },
+                "type": "globecoordinate",
+            },
+        },
+        "type": "statement",
+        "rank": "normal",
+    }
+
+
+def _fix_location_template(session, title, coordinates, token):
+    payload = _get_json(
+        session,
+        {
+            "action": "query",
+            "prop": "revisions",
+            "rvprop": "content|ids",
+            "rvslots": "main",
+            "titles": title,
+            "formatversion": "2",
+        },
+    )
+    pages = payload.get("query", {}).get("pages", [])
+    page = pages[0] if pages else {}
+    if page.get("missing"):
+        raise RuntimeError(f"Commons file page not found: {title}")
+    revision = (page.get("revisions") or [{}])[0]
+    text = (revision.get("slots", {}).get("main", {}) or {}).get("content")
+    if text is None:
+        return
+
+    location = f"{{{{Location dec|{coordinates[0]}|{coordinates[1]}}}}}"
+    new_text, count = re.subn(
+        r"\{\{\s*Location(?:\s+dec)?\s*\|[^{}]*\}\}",
+        location,
+        text,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    if count == 0:
+        marker = "=={{int:license-header}}=="
+        if marker in text:
+            new_text = text.replace(marker, f"{location}\n\n{marker}", 1)
+        else:
+            new_text = f"{text.rstrip()}\n\n{location}\n"
+    if new_text == text:
+        return
+
+    result = _post_json(
+        session,
+        {
+            "action": "edit",
+            "title": title,
+            "text": new_text,
+            "summary": "Fix camera location coordinates",
+            "baserevid": revision.get("revid"),
+            "token": token,
+            "nocreate": "1",
+        },
+    )
+    if "error" in result:
+        raise RuntimeError(f"Commons file page edit failed: {result['error']}")
+
+
+def _add_structured_data(session, title, qid, coordinates, token):
+    payload = _get_json(
+        session,
+        {
+            "action": "wbgetentities",
+            "sites": "commonswiki",
+            "titles": title,
+            "props": "claims",
+        },
+    )
+    entities = payload.get("entities", {})
+    entity_id = next(iter(entities), None)
+    if not entity_id:
+        raise RuntimeError("Commons did not return a structured-data entity.")
+
+    entity = entities[entity_id]
+    # MediaInfo serialises statements under "statements"; older responses used
+    # "claims". Accept both so a retry never adds duplicate statements.
+    claims = entity.get("claims") or entity.get("statements") or {}
+    new_claims = []
+    if qid and not _has_item_claim(claims.get("P180", []), qid):
+        new_claims.append(_item_claim("P180", qid))
+    if not _has_coordinate_claim(claims.get("P625", []), coordinates):
+        new_claims.append(_coordinate_claim("P625", coordinates))
+    if not new_claims:
+        return
+
+    result = _post_json(
+        session,
+        {
+            "action": "wbeditentity",
+            "id": entity_id,
+            "data": json.dumps({"claims": new_claims}, separators=(",", ":")),
+            "summary": "Add structured data from Naija Wiki Tourist Mapper",
+            "token": token,
+        },
+    )
+    if "error" in result:
+        raise RuntimeError(f"Commons structured-data edit failed: {result['error']}")
+
+
+def update_file_metadata(session, commons_file, qid, coordinates):
+    """Repair the camera-location template and add structured data.
+
+    Existing uploads may still contain the old malformed Location template, so
+    this is safe to call on every publish attempt.
+    """
+    title = f"File:{commons_file.removeprefix('File:').strip()}"
+    token = _csrf_token(session)
+    _fix_location_template(session, title, coordinates, token)
+    _add_structured_data(session, title, qid, coordinates, token)

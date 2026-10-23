@@ -228,10 +228,14 @@ document.addEventListener("click", async e => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Publish failed.");
-    toast(
-      data.note || `Published! Commons: ${data.commons_file} · Wikidata: ${data.qid}`,
-      data.note ? "warning" : "success"
-    );
+    if (data.warning) {
+      toast(`Published, but Commons metadata update failed: ${data.warning}`, "warning");
+    } else {
+      toast(
+        data.note || `Published! Commons: ${data.commons_file} · Wikidata: ${data.qid}`,
+        data.note ? "warning" : "success"
+      );
+    }
     setTimeout(() => location.reload(), 2200);
   } catch (err) {
     setButtonLoading(btn, false);

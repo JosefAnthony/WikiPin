@@ -453,20 +453,34 @@ def publish_submission(sid):
             "error": f"Commons succeeded, but Wikidata publishing failed: {exc}",
             "commons_file": commons_file,
         }), 502
+    metadata_warning = None
+    try:
+        wm_commons.update_file_metadata(
+            session_auth,
+            commons_file,
+            qid,
+            (submission["latitude"], submission["longitude"]),
+        )
+    except Exception as exc:
+        metadata_warning = str(exc)
+
     db.update_submission(
         sid,
         qid=qid,
         wikidata_status="CREATED" if created else "UPDATED",
         combined_status="PUBLISHED",
-        publish_error=None,
+        publish_error=metadata_warning,
     )
 
-    return jsonify({
+    response = {
         "ok": True,
         "commons_file": commons_file,
         "qid": qid,
         "submission": db.get_submission(sid),
-    })
+    }
+    if metadata_warning:
+        response["warning"] = metadata_warning
+    return jsonify(response)
 
 
 if __name__ == "__main__":
