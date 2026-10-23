@@ -316,8 +316,10 @@ def _add_structured_data(session, title, qid, coordinates, token):
     new_claims = []
     if qid and not _has_item_claim(claims.get("P180", []), qid):
         new_claims.append(_item_claim("P180", qid))
-    if not _has_coordinate_claim(claims.get("P625", []), coordinates):
-        new_claims.append(_coordinate_claim("P625", coordinates))
+    # P1259 is the SDC counterpart of the {{Location}} camera-location
+    # template used in the file wikitext.
+    if not _has_coordinate_claim(claims.get("P1259", []), coordinates):
+        new_claims.append(_coordinate_claim("P1259", coordinates))
     if not new_claims:
         return
 
@@ -335,6 +337,14 @@ def _add_structured_data(session, title, qid, coordinates, token):
         raise RuntimeError(f"Commons structured-data edit failed: {result['error']}")
 
 
+def _purge_file_page(session, title, token):
+    result = _post_json(
+        session, {"action": "purge", "titles": title, "token": token}
+    )
+    if "error" in result:
+        raise RuntimeError(f"Commons purge failed: {result['error']}")
+
+
 def update_file_metadata(session, commons_file, qid, coordinates):
     """Repair the camera-location template and add structured data.
 
@@ -345,3 +355,6 @@ def update_file_metadata(session, commons_file, qid, coordinates):
     token = _csrf_token(session)
     _fix_location_template(session, title, coordinates, token)
     _add_structured_data(session, title, qid, coordinates, token)
+    # Refresh the rendered page so tracking categories and the SDC display
+    # reflect the edits immediately.
+    _purge_file_page(session, title, token)
