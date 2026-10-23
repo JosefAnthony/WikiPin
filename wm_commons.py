@@ -5,6 +5,7 @@ requests.  A meaningful filename, description, author/source, license and
 campaign category are applied.
 """
 import hashlib
+import re
 import requests
 
 import config
@@ -47,11 +48,20 @@ def find_duplicate(session, image_sha1):
     return rows[0].get("name") if rows else None
 
 
+def _sanitize_name(value):
+    """Match MediaWiki title normalization so uploads avoid badfilename."""
+    cleaned = "".join(c if (c.isalnum() or c in " -_") else " " for c in value)
+    cleaned = re.sub(r"[\s_]+", "_", cleaned).strip("_")
+    return cleaned[:180]
+
+
 def build_commons_filename(site_name, extension):
-    safe = "".join(c if (c.isalnum() or c in " -_") else "_" for c in site_name).strip()
-    safe = "_".join(safe.split())
-    suffix = f" - {config.CAMPAIGN.replace(' ', '_')}" if config.CAMPAIGN else ""
-    return f"{safe}{suffix}.{extension}"
+    safe = _sanitize_name(site_name) or "Tourist_site"
+    if config.CAMPAIGN:
+        campaign = _sanitize_name(config.CAMPAIGN)
+        if campaign:
+            safe = f"{safe}_-_{campaign}"
+    return f"{safe}.{extension.lower()}"
 
 
 def build_description_text(site_name, description, coordinates, username, license_name):
@@ -91,8 +101,7 @@ def build_description_text(site_name, description, coordinates, username, licens
     return "\n".join(lines)
 
 
-def upload(session, photo_path, filename, description):
-    """Upload a file to Commons. Returns the final page title on success."""
+def _csrf_token(session):
     token_response = session.get(
         config.COMMONS_API,
         params={"action": "query", "meta": "tokens", "type": "csrf", "format": "json"},
@@ -102,24 +111,63 @@ def upload(session, photo_path, filename, description):
     token = token_response.json().get("query", {}).get("tokens", {}).get("csrftoken")
     if not token:
         raise RuntimeError("Commons did not provide an upload token")
-    with open(photo_path, "rb") as f:
-        files = {"file": (filename, f)}
-        data = {
-            "action": "upload",
-            "format": "json",
-            "token": token,
-            "filename": filename,
-            "comment": description or "Uploading a tourist site photo.",
-            "text": description or "",
-        }
-        response = session.post(config.COMMONS_API, data=data, files=files, timeout=60)
+    return token
+
+
+def _post_upload(session, token, photo_path, filename, description, filekey=None):
+    data = {
+        "action": "upload",
+        "format": "json",
+        "token": token,
+        "filename": filename,
+        "comment": description or "Uploading a tourist site photo.",
+        "text": description or "",
+    }
+    if filekey:
+        # Complete an upload MediaWiki already stashed (for example after a warning).
+        data["filekey"] = filekey
+        response = session.post(config.COMMONS_API, data=data, timeout=60)
+    else:
+        with open(photo_path, "rb") as photo:
+            files = {"file": (filename, photo)}
+            response = session.post(
+                config.COMMONS_API, data=data, files=files, timeout=60
+            )
     response.raise_for_status()
-    payload = response.json()
+    return response.json()
+
+
+def upload(session, photo_path, filename, description):
+    """Upload a file to Commons. Returns the final page title on success."""
+    token = _csrf_token(session)
+    payload = _post_upload(session, token, photo_path, filename, description)
     if "error" in payload:
         raise RuntimeError(f"Commons upload failed: {payload['error']}")
-    if "warnings" in payload:
-        raise RuntimeError(f"Commons upload requires review: {payload['warnings']}")
+
     result = payload.get("upload", {})
-    if not result.get("result") == "Success":
+    warnings = result.get("warnings") or {}
+    corrected = warnings.get("badfilename")
+
+    # MediaWiki may normalize the title (e.g. collapse repeated underscores)
+    # and stash the file. Retry with the normalized filename to finish it.
+    if result.get("result") == "Warning" and corrected and result.get("filekey"):
+        if isinstance(corrected, list):
+            corrected = corrected[0]
+        payload = _post_upload(
+            session,
+            token,
+            photo_path,
+            corrected,
+            description,
+            filekey=result["filekey"],
+        )
+        if "error" in payload:
+            raise RuntimeError(f"Commons upload failed: {payload['error']}")
+        result = payload.get("upload", {})
+        warnings = result.get("warnings") or {}
+
+    if warnings:
+        raise RuntimeError(f"Commons upload requires review: {warnings}")
+    if result.get("result") != "Success":
         raise RuntimeError(f"Commons upload did not succeed: {payload}")
-    return result.get("filename") or filename
+    return result.get("filename") or corrected or filename
