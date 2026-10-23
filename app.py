@@ -353,7 +353,12 @@ def publish_submission(sid):
 
     if submission.get("license") not in config.ALLOWED_LICENSES:
         return jsonify({"error": "This submission needs a valid free-license confirmation."}), 400
-    if submission.get("qid") and not submission.get("qid_confirmed"):
+    # The app stores the QID after creating a new item. Treat that QID as
+    # confirmed so a retry can repair metadata instead of being blocked.
+    qid_confirmed = submission.get("qid_confirmed") or submission.get(
+        "wikidata_status"
+    ) in ("CREATED", "UPDATED")
+    if submission.get("qid") and not qid_confirmed:
         return jsonify({"error": "The Wikidata item must be confirmed before publishing."}), 400
     if not submission.get("qid") and not submission.get("new_item_confirmed"):
         return jsonify({"error": "Creating a new Wikidata item must be confirmed first."}), 400
@@ -467,6 +472,7 @@ def publish_submission(sid):
     db.update_submission(
         sid,
         qid=qid,
+        qid_confirmed=1,
         wikidata_status="CREATED" if created else "UPDATED",
         combined_status="PUBLISHED",
         publish_error=metadata_warning,
