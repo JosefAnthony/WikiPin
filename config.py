@@ -73,9 +73,11 @@ CAMPAIGN = os.environ.get("CAMPAIGN", "")
 # For a web app select OAuth version "1.0".  The callback URL should point at
 # /login/callback of this app.
 #
-# The scope must allow editing both Commons and Wikidata:
-#   - Perform edits to pages
-#   - Edit existing pages
+# The consumer needs these grants for both Commons and Wikidata:
+#   - Create, edit, and move pages (createeditmovepage)
+#   - Edit existing pages (editpage) -- required for labels/descriptions
+#   - Upload new files (uploadfile) or Upload, replace, and move files
+#     (uploadeditmovefile)
 # ---------------------------------------------------------------------------
 OAUTH_CONSUMER_KEY = os.environ.get("OAUTH_CONSUMER_KEY", "REPLACE_WITH_CONSUMER_TOKEN")
 OAUTH_CONSUMER_SECRET = os.environ.get("OAUTH_CONSUMER_SECRET", "REPLACE_WITH_CONSUMER_SECRET")

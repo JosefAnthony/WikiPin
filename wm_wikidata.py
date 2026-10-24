@@ -4,10 +4,14 @@ The authenticated Wikimedia account (OAuth 1.0a) is reused so edits are
 attributed to the contributor.  When LIVE_WM_WRITES is off the module only
 reports the intended statements without writing to Wikidata.
 """
-import requests
+import logging
 from math import asin, cos, radians, sin, sqrt
 
+import requests
+
 import config
+
+log = logging.getLogger(__name__)
 
 try:
     from wikibaseintegrator import WikibaseIntegrator, wbi_login
@@ -194,6 +198,11 @@ def create_item(access_token, site_name, description, lat, lon, commons_file, qi
             "Wikidata is currently busy (database lag). Please try publishing again in a minute."
         ) from exc
     except MWApiError as exc:
+        log.error(
+            "Wikidata edit rejected: code=%s info=%s",
+            getattr(exc, "code", None),
+            getattr(exc, "info", None),
+        )
         message = str(exc)
         if "permission" in message.lower():
             raise RuntimeError(

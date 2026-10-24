@@ -82,8 +82,16 @@ Environment variables:
    `https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose`.
    - OAuth version: **1.0**
    - Callback URL: `<APP_BASE_URL>/login/callback`
-   - Required grants: **"Perform edits to pages"** and **"Edit existing pages"**
-     (needed for both Commons and Wikidata).
+   - Required grants:
+     - **"Create, edit, and move pages"** (`createeditmovepage`) to create items
+     - **"Edit existing pages"** (`editpage`) to edit labels, descriptions, and
+       existing claims. This one is easy to miss, and without it `wbeditentity`
+       fails with `permissiondenied` when adding terms.
+     - **"Upload new files"** (`uploadfile`) or
+       **"Upload, replace, and move files"** (`uploadeditmovefile`) for Commons.
+   - After changing a consumer's grants, revoke the tool at
+     `https://meta.wikimedia.org/wiki/Special:OAuthManageMyGrants` and sign in
+     again.
 2. Copy the returned **consumer token** and **consumer secret** into `config.py`
    (or `OAUTH_CONSUMER_KEY` / `OAUTH_CONSUMER_SECRET` env vars).
 3. Set `LIVE_WM_WRITES=1` once credentials are loaded.

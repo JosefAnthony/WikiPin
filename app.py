@@ -49,6 +49,19 @@ def is_authed():
     return bool(current_identity())
 
 
+def missing_wikimedia_grants(grants):
+    """Return the OAuth grants the publish flow needs but the user lacks."""
+    grants = set(grants or [])
+    missing = []
+    if "editpage" not in grants:
+        missing.append("Edit existing pages")
+    if "createeditmovepage" not in grants:
+        missing.append("Create, edit, and move pages")
+    if not ({"uploadfile", "uploadeditmovefile"} & grants):
+        missing.append("Upload new files")
+    return missing
+
+
 def requires_auth(fn):
     def wrapper(*args, **kwargs):
         if not is_authed():
@@ -148,12 +161,24 @@ def login_callback():
             req_key, req_secret, request.query_string
         )
         identity = wm_oauth.identify(access_token)
+        grants = identity.get("grants", [])
+        app.logger.info(
+            "OAuth login for %s; grants=%s", identity.get("username"), grants
+        )
         session["identity"] = {
             "username": identity.get("username"),
             "sub": identity.get("sub"),
             "access_token": access_token,
+            "grants": grants,
         }
         flash(f"Signed in as {identity.get('username')}.")
+        missing = missing_wikimedia_grants(grants) if grants else []
+        if missing:
+            flash(
+                "Your Wikimedia authorization is missing: "
+                + ", ".join(missing)
+                + ". Update the OAuth consumer grants and sign in again before publishing."
+            )
     except Exception as exc:  # pragma: no cover
         flash(f"OAuth login failed: {exc}")
     return redirect(url_for("home"))
@@ -169,7 +194,12 @@ def logout():
 @app.route("/api/auth/status")
 def auth_status():
     if is_authed():
-        return jsonify({"authed": True, "username": current_identity().get("username")})
+        identity = current_identity()
+        return jsonify({
+            "authed": True,
+            "username": identity.get("username"),
+            "grants": identity.get("grants", []),
+        })
     return jsonify({"authed": False})
 
 
@@ -383,6 +413,15 @@ def publish_submission(sid):
     access_token = current_identity().get("access_token")
     if not access_token:
         return jsonify({"error": "Not authenticated."}), 401
+
+    grants = (current_identity() or {}).get("grants")
+    missing = missing_wikimedia_grants(grants) if grants else []
+    if missing:
+        return jsonify({
+            "error": "Your Wikimedia authorization is missing: "
+            + ", ".join(missing)
+            + ". Update the OAuth consumer grants and sign in again before publishing."
+        }), 403
 
     session_auth = wm_oauth.authenticated_session(access_token)
 
