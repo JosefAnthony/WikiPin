@@ -89,6 +89,7 @@ class CreateItemTests(unittest.TestCase):
             "local parish of the Redeemed Christian Church of God in Nigeria",
         )
         self.assertIsNotNone(entity.write_kwargs)
+        self.assertEqual(entity.write_kwargs.get("maxlag"), 0)
 
     def test_existing_item_missing_label_is_repaired(self):
         existing = FakeEntity(qid="Q141817527")

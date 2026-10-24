@@ -20,8 +20,14 @@ except Exception:  # pragma: no cover - dependency may be missing
 
 # Keep a publish request short. The library defaults to 1000 retries with
 # 60-second sleeps, which leaves a browser request spinning for hours when
-# Wikidata reports database lag (maxlag).
-_WRITE_KWARGS = {"max_retries": 3, "retry_after": 2, "timeout": 30}
+# Wikidata reports database lag (maxlag).  This is a single interactive edit,
+# so do not ask the API to reject it for replication lag.
+_WRITE_KWARGS = {
+    "max_retries": 3,
+    "retry_after": 2,
+    "timeout": 30,
+    "maxlag": 0,
+}
 
 
 def _setup_config():
