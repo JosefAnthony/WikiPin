@@ -19,6 +19,7 @@ import uuid
 
 import config
 import db
+import image_metadata
 import wm_oauth
 import wm_commons
 import wm_wikidata
@@ -222,6 +223,39 @@ def wikidata_search():
 # ---------------------------------------------------------------------------
 # Submission
 # ---------------------------------------------------------------------------
+@app.post("/api/photo/location")
+@requires_auth
+def photo_location():
+    """Read GPS coordinates from the selected photo's EXIF metadata."""
+    photo = request.files.get("photo")
+    if not photo or not photo.filename:
+        return jsonify({"error": "Please choose a photo first."}), 400
+
+    original = secure_filename(photo.filename)
+    ext = original.rsplit(".", 1)[-1].lower() if "." in original else ""
+    if ext not in ALLOWED:
+        return jsonify({"error": "Photo must be JPG, JPEG, PNG or WEBP."}), 400
+
+    try:
+        photo.stream.seek(0)
+        with Image.open(photo.stream) as image:
+            coordinates = image_metadata.gps_from_image(image)
+    except Exception:
+        return jsonify({"error": "Could not read this photo."}), 400
+
+    if not coordinates:
+        return jsonify({
+            "error": "This photo does not contain GPS location data."
+        }), 404
+
+    latitude, longitude = coordinates
+    return jsonify({
+        "latitude": round(latitude, 7),
+        "longitude": round(longitude, 7),
+        "source": "exif",
+    })
+
+
 @app.post("/api/submissions")
 @requires_auth
 def create_submission():

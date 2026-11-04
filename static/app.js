@@ -90,42 +90,124 @@ async function checkAuth() {
 }
 checkAuth();
 
-// ---- Photo preview -------------------------------------------------------
+// ---- Photo preview and EXIF location -------------------------------------
+let photoLocationRequest = 0;
+
+function locationIsEmpty() {
+  return !$("#latitude").value && !$("#longitude").value;
+}
+
+async function fillLocationFromPhoto(file) {
+  const requestId = ++photoLocationRequest;
+  const msg = $("#locationMessage");
+  if (!file || !locationIsEmpty()) return;
+
+  msg.textContent = "Checking the photo for GPS location...";
+  const payload = new FormData();
+  payload.append("photo", file);
+  try {
+    const res = await fetch("/api/photo/location", {method: "POST", body: payload});
+    if (requestId !== photoLocationRequest) return;
+    if (res.status === 401) {
+      msg.textContent = "Sign in to auto-fill the location from the photo.";
+      return;
+    }
+    const data = await res.json();
+    if (requestId !== photoLocationRequest) return;
+    if (res.ok && data.latitude != null && data.longitude != null) {
+      // Do not overwrite a location entered while the photo was being read.
+      if (!locationIsEmpty()) return;
+      $("#latitude").value = Number(data.latitude).toFixed(7);
+      $("#longitude").value = Number(data.longitude).toFixed(7);
+      msg.textContent = "Location filled from the photo's GPS metadata. You can adjust it.";
+    } else {
+      msg.textContent = data.error ||
+        "No GPS location found in this photo. Use “Get current location” or enter coordinates manually.";
+    }
+  } catch (e) {
+    if (requestId === photoLocationRequest) {
+      msg.textContent = "Could not read the photo's location. Use “Get current location” or enter coordinates manually.";
+    }
+  }
+}
+
 $("#photo").addEventListener("change", () => {
   const file = $("#photo").files[0];
   const preview = $("#preview");
   preview.innerHTML = "";
-  if (file) {
-    const img = document.createElement("img");
-    img.src = URL.createObjectURL(file);
-    img.onload = () => URL.revokeObjectURL(img.src);
-    preview.appendChild(img);
+  if (!file) {
+    photoLocationRequest++;
+    return;
   }
+  const img = document.createElement("img");
+  img.src = URL.createObjectURL(file);
+  img.onload = () => URL.revokeObjectURL(img.src);
+  preview.appendChild(img);
+  fillLocationFromPhoto(file);
 });
 
 // ---- Geolocation ---------------------------------------------------------
-$("#locationBtn").addEventListener("click", () => {
+function geolocationErrorMessage(err) {
+  if (err && err.code === 1) {
+    return "Location permission is blocked. Allow location access for this site in your browser settings, then try again.";
+  }
+  if (err && err.code === 2) {
+    return "Your device could not determine a location. Move outdoors or enable precise location, then try again.";
+  }
+  if (err && err.code === 3) {
+    return "Location timed out. Move outdoors or try again.";
+  }
+  return "Could not get location" + (err && err.message ? ": " + err.message : ".");
+}
+
+function getCurrentPosition(options) {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+$("#locationBtn").addEventListener("click", async () => {
   const msg = $("#locationMessage");
   const btn = $("#locationBtn");
+  if (window.isSecureContext === false) {
+    msg.textContent = "Location requires a secure HTTPS connection.";
+    return;
+  }
   if (!navigator.geolocation) {
     msg.textContent = "Your browser does not support geolocation.";
     return;
   }
+
   msg.textContent = "Getting your location...";
   setButtonLoading(btn, true, "Locating...");
-  navigator.geolocation.getCurrentPosition(
-    pos => {
-      $("#latitude").value = pos.coords.latitude.toFixed(7);
-      $("#longitude").value = pos.coords.longitude.toFixed(7);
-      msg.textContent = `Location captured (accuracy about ${Math.round(pos.coords.accuracy)} m).`;
-      setButtonLoading(btn, false);
-    },
-    err => {
-      msg.textContent = "Could not get location: " + err.message;
-      setButtonLoading(btn, false);
-    },
-    {enableHighAccuracy:true, timeout:15000, maximumAge:0}
-  );
+  try {
+    let position;
+    try {
+      position = await getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 0
+      });
+    } catch (err) {
+      // A denied permission will not improve with a retry. Timeouts and
+      // unavailable fixes often succeed with the network/approximate method.
+      if (err && err.code === 1) throw err;
+      msg.textContent = "Precise location unavailable; trying an approximate location...";
+      position = await getCurrentPosition({
+        enableHighAccuracy: false,
+        timeout: 30000,
+        maximumAge: 60000
+      });
+    }
+    $("#latitude").value = position.coords.latitude.toFixed(7);
+    $("#longitude").value = position.coords.longitude.toFixed(7);
+    msg.textContent =
+      `Location captured (accuracy about ${Math.round(position.coords.accuracy)} m). You can adjust it.`;
+  } catch (err) {
+    msg.textContent = geolocationErrorMessage(err);
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
 
 // ---- Wikidata search -----------------------------------------------------
