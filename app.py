@@ -63,6 +63,15 @@ def missing_wikimedia_grants(grants):
     return missing
 
 
+COMBINED_STATUS_LABELS = {
+    "READY": "Ready to publish",
+    "PENDING_LIVE_WRITE": "Saved as a draft",
+    "PARTIAL_COMMONS": "Commons uploaded, Wikidata pending",
+    "PUBLISHED": "Published",
+    "FAILED": "Needs attention",
+}
+
+
 def requires_auth(fn):
     def wrapper(*args, **kwargs):
         if not is_authed():
@@ -81,19 +90,23 @@ def requires_auth(fn):
 @app.route("/")
 def home():
     identity = current_identity()
+    username = identity.get("username") if identity else None
     return render_template(
         "index.html",
-        submissions=db.list_submissions(),
+        drafts=db.list_open_submissions(username),
+        published=db.list_published_submissions(username),
+        draft_limit=10,
+        status_labels=COMBINED_STATUS_LABELS,
         campaign=config.CAMPAIGN,
         config_allowed_licenses=config.ALLOWED_LICENSES,
         default_license=config.DEFAULT_LICENSE,
-        session_username=identity.get("username") if identity else None,
+        session_username=username,
     )
 
 
 @app.route("/map")
 def map_page():
-    return render_template("map.html", submissions=db.list_submissions())
+    return render_template("map.html", submissions=db.list_published_submissions())
 
 
 @app.route("/uploads/<filename>")

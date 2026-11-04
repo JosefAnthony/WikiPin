@@ -162,5 +162,45 @@ def list_submissions():
         return [dict(r) for r in rows]
 
 
+# A contribution counts as published once both sides exist.  Some older rows
+# were uploaded before combined_status was finalised, so check the links too.
+PUBLISHED_CONDITION = (
+    "(combined_status = 'PUBLISHED' "
+    "OR (COALESCE(commons_file, '') <> '' AND COALESCE(qid, '') <> ''))"
+)
+
+
+def list_open_submissions(username):
+    """Unpublished drafts owned by one contributor, newest first."""
+    if not username:
+        return []
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            "SELECT * FROM submissions "
+            "WHERE username = ? AND NOT " + PUBLISHED_CONDITION + " "
+            "ORDER BY created_at DESC",
+            (username,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def list_published_submissions(username=None):
+    """Published contributions, newest first.
+
+    Pass a username to limit the list to one contributor; omit it for the
+    public map, which should only show contributions that really exist on
+    Commons and Wikidata.
+    """
+    sql = "SELECT * FROM submissions WHERE " + PUBLISHED_CONDITION
+    params = ()
+    if username:
+        sql += " AND username = ?"
+        params = (username,)
+    sql += " ORDER BY created_at DESC"
+    with closing(get_connection()) as conn:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+
 def new_id():
     return uuid.uuid4().hex[:12]

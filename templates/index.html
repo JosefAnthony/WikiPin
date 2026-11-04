@@ -131,18 +131,18 @@
     </form>
   </section>
 
-  <section class="card">
-    <h2>Saved contributions</h2>
-    <div id="submissionList">
-      {% for s in submissions %}
-      <article class="submission" data-sid="{{ s.id }}">
-        {% if s.photo %}<img src="{{ url_for('uploaded_file', filename=s.photo) }}" alt="{{ s.site_name }}">{% endif %}
-        <div class="submission-body">
-          <div>
-            <h3>{{ s.site_name }}</h3>
-            <span class="badge">{{ s.site_type }}</span>
-          </div>
-          <p>{{ s.description }}</p>
+  {% macro saved_item(s) %}
+  <article class="saved-item" data-sid="{{ s.id }}">
+    {% if s.photo %}<img src="{{ url_for('uploaded_file', filename=s.photo) }}" alt="{{ s.site_name }}">{% endif %}
+    <div class="submission-body">
+      <details>
+        <summary>
+          <span class="saved-title">{{ s.site_name }}</span>
+          <span class="badge">{{ s.site_type }}</span>
+          <span class="saved-status">{{ status_labels.get(s.combined_status) or s.combined_status or "Saved" }}</span>
+        </summary>
+        <div class="saved-detail">
+          {% if s.description %}<p>{{ s.description }}</p>{% endif %}
           <small>📍 {{ "%.6f"|format(s.latitude) }}, {{ "%.6f"|format(s.longitude) }}
             {% if s.qid %} · Wikidata: <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% endif %}
             {% if s.commons_file %} · Commons: <a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">{{ s.commons_file }}</a>{% endif %}
@@ -152,20 +152,54 @@
             <span>Wikidata: {{ s.wikidata_status }}</span>
             <span>Status: {{ s.combined_status }}</span>
           </div>
-          {% if s.username and s.username == session_username %}
+          {% if s.publish_error %}<p class="saved-error">{{ s.publish_error }}</p>{% endif %}
           <div class="submission-actions">
             <button class="button publish-btn" data-sid="{{ s.id }}">Publish to Commons + Wikidata</button>
             {% if not s.commons_file and s.combined_status not in ['PUBLISHED', 'PARTIAL_COMMONS'] %}
             <button class="button cancel-btn" data-sid="{{ s.id }}">Cancel</button>
             {% endif %}
           </div>
-          {% endif %}
         </div>
-      </article>
-      {% else %}
-        <p class="muted">No submissions yet. Add the first one above.</p>
-      {% endfor %}
+      </details>
     </div>
+  </article>
+  {% endmacro %}
+
+  <section class="card" id="saved">
+    <h2>Your saved contributions</h2>
+    {% if not session_username %}
+      <p class="muted">Sign in with Wikimedia to see the contributions you have saved.</p>
+    {% elif drafts %}
+      <div class="saved-list">
+        {% for s in drafts[:draft_limit] %}{{ saved_item(s) }}{% endfor %}
+      </div>
+      {% if drafts|length > draft_limit %}
+      <details class="saved-more">
+        <summary>Show {{ drafts|length - draft_limit }} older saved contribution{{ '' if drafts|length - draft_limit == 1 else 's' }}</summary>
+        <div class="saved-list">
+          {% for s in drafts[draft_limit:] %}{{ saved_item(s) }}{% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      <p class="muted saved-hint">Published contributions move to the list below and appear on the map.</p>
+    {% else %}
+      <p class="muted">No saved contributions yet. Add the first one above.</p>
+    {% endif %}
+
+    {% if published %}
+    <details class="published-group">
+      <summary>Published contributions ({{ published|length }})</summary>
+      <ul class="published-list">
+        {% for s in published %}
+        <li>
+          <strong>{{ s.site_name }}</strong>
+          {% if s.qid %} · <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% endif %}
+          {% if s.commons_file %} · <a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">Commons</a>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
   </section>
 </main>
 
