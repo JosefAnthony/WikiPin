@@ -69,7 +69,7 @@ toolforge envvars create RUN_PROFILE
 toolforge envvars create DEV_AUTH
 #   -> type: 0
 
-# Live writes stay OFF until you register real OAuth credentials
+# Live writes stay OFF until real OAuth credentials are registered and verified
 toolforge envvars create LIVE_WM_WRITES
 #   -> type: 0
 ```
@@ -98,16 +98,32 @@ The `toolforge/deploy.sh` script in the repo automates the sync/restart steps.
 
 To enable actual Commons uploads and Wikidata edits:
 
-1. Register an OAuth **1.0** consumer at
+1. Register an OAuth **1.0a** consumer (consumer version **1.2**) at
    `https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose`
-   with callback `https://tourism-mapper.toolforge.org/login/callback`
-   and grants **"Perform edits to pages"** + **"Edit existing pages"**.
+   with callback `https://tourism-mapper.toolforge.org/login/callback` and
+   grants:
+   - **"Edit existing pages"** (`editpage`)
+   - **"Create, edit, and move pages"** (`createeditmovepage`)
+   - **"Upload new files"** (`uploadfile`)
+
+   Changing a consumer's grants produces a new consumer version with a new
+   key/secret. Keep the previous credentials outside the repo until the new
+   version is verified, then revoke the old one at
+   `https://meta.wikimedia.org/wiki/Special:OAuthManageMyGrants`. A convenient
+   rollback copy is a mode-600 file in the tool home, e.g.
+   `$HOME/.oauth-1.1-backup.env` containing `OAUTH_CONSUMER_KEY=` and
+   `OAUTH_CONSUMER_SECRET=` lines; restore it with `toolforge envvars create`
+   if the new version misbehaves.
 2. Store the credentials as envvars:
    ```text
    toolforge envvars create OAUTH_CONSUMER_KEY    # paste token
    toolforge envvars create OAUTH_CONSUMER_SECRET # paste secret
    ```
-3. Turn on live writes:
+3. Verify the sign-in before enabling writes. Sign in at
+   `https://tourism-mapper.toolforge.org/login`, then open
+   `https://tourism-mapper.toolforge.org/api/auth/status`. The `grants` array
+   must contain `editpage`, `createeditmovepage`, and `uploadfile`.
+4. Turn on live writes:
    ```text
    toolforge envvars create LIVE_WM_WRITES   # -> 1
    toolforge webservice python3.13 restart

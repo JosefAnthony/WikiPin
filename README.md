@@ -80,22 +80,31 @@ Environment variables:
 
 1. **Register an OAuth consumer** at
    `https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose`.
-   - OAuth version: **1.0**
+   - OAuth version: **1.0a**, consumer version **1.2**
    - Callback URL: `<APP_BASE_URL>/login/callback`
    - Required grants:
-     - **"Create, edit, and move pages"** (`createeditmovepage`) to create items
      - **"Edit existing pages"** (`editpage`) to edit labels, descriptions, and
        existing claims. This one is easy to miss, and without it `wbeditentity`
        fails with `permissiondenied` when adding terms.
+     - **"Create, edit, and move pages"** (`createeditmovepage`) to create
+       Wikidata items.
      - **"Upload new files"** (`uploadfile`) or
        **"Upload, replace, and move files"** (`uploadeditmovefile`) for Commons.
-   - After changing a consumer's grants, revoke the tool at
-     `https://meta.wikimedia.org/wiki/Special:OAuthManageMyGrants` and sign in
-     again.
+   - The site warns at sign-in when any of these grants is missing and blocks
+     publishing until it is fixed. `GET /api/auth/status` shows the grants the
+     current session actually received, which is the quickest way to verify a
+     consumer.
+   - Wikimedia issues a **new consumer version** whenever grants change, so an
+     updated consumer has a new key/secret. Revoke the old version at
+     `https://meta.wikimedia.org/wiki/Special:OAuthManageMyGrants`, replace the
+     credentials, then sign in again. Keep the previous credentials until the
+     new version is verified so you can roll back.
 2. Copy the returned **consumer token** and **consumer secret** into `config.py`
    (or `OAUTH_CONSUMER_KEY` / `OAUTH_CONSUMER_SECRET` env vars).
-3. Set `LIVE_WM_WRITES=1` once credentials are loaded.
-4. Optionally set `DEV_AUTH=0` to disable the local fallback in production.
+3. Sign in once and open `/api/auth/status` to confirm the session has
+   `editpage`, `createeditmovepage`, and `uploadfile`.
+4. Set `LIVE_WM_WRITES=1` once the credentials and grants are verified.
+5. Optionally set `DEV_AUTH=0` to disable the local fallback in production.
 
 For safe testing against non-production Wikimedia endpoints, consider the
 Wikimedia beta cluster and point the endpoints in `config.py` at
