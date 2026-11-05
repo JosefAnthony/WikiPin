@@ -30,6 +30,17 @@ def _load_dotenv(path):
 
 _load_dotenv(os.path.join(BASE, ".env"))
 
+
+def _env_flag(name, default="0"):
+    """Read a 0/1 env var, tolerating stray whitespace.
+
+    `toolforge envvars create` stores stdin verbatim, so a piped "1\n" ends up
+    with a trailing newline.  Without strip() the tool would silently treat
+    live writes as disabled even though the envvar looks set.
+    """
+    return os.environ.get(name, default).strip() == "1"
+
+
 # ---------------------------------------------------------------------------
 # Flask / local storage
 # ---------------------------------------------------------------------------
@@ -42,7 +53,7 @@ DB_PATH = os.path.join(DATA_DIR, "tourism.sqlite3")
 RUN_PROFILE = os.environ.get("RUN_PROFILE", "develop")
 
 # Force debug on/off (defaults off for production/toolforge)
-DEBUG = os.environ.get("FLASK_DEBUG", "0") == "1"
+DEBUG = _env_flag("FLASK_DEBUG")
 
 # Hosts allowed to serve this app (defends against Host-header attacks).
 # Toolforge does not set the Host header to the public name, so in the
@@ -136,7 +147,7 @@ if DEFAULT_LICENSE not in ALLOWED_LICENSES:
 # app records everything locally and reports the intended Wikimedia actions
 # without publishing.  Set to True once OAuth credentials are active.
 # ---------------------------------------------------------------------------
-LIVE_WM_WRITES = os.environ.get("LIVE_WM_WRITES", "0") == "1"
+LIVE_WM_WRITES = _env_flag("LIVE_WM_WRITES")
 
 # ---------------------------------------------------------------------------
 # Development-only local sign-in
@@ -146,7 +157,7 @@ LIVE_WM_WRITES = os.environ.get("LIVE_WM_WRITES", "0") == "1"
 # enable /login/dev which signs you in as a local username (no real OAuth).
 # Disable this in production.
 # ---------------------------------------------------------------------------
-DEV_AUTH = os.environ.get("DEV_AUTH", "1") == "1"
+DEV_AUTH = _env_flag("DEV_AUTH", "1")
 DEV_USERNAME = os.environ.get("DEV_USERNAME", "TestContributor")
 
 # ---------------------------------------------------------------------------
@@ -169,7 +180,7 @@ if RUN_PROFILE == "toolforge":
     OAUTH_CONSUMER_SECRET = os.environ.get("OAUTH_CONSUMER_SECRET", "")
     # Never fall back to the unsafe local dev sign-in on Toolforge unless the
     # operator explicitly opts back in.
-    DEV_AUTH = os.environ.get("DEV_AUTH", "0") == "1"
+    DEV_AUTH = _env_flag("DEV_AUTH", "0")
     # Default public URL if not overridden via envvars.
     if not os.environ.get("APP_BASE_URL") or APP_BASE_URL.startswith("http://127.0.0.1"):
         APP_BASE_URL = "https://tourism-mapper.toolforge.org"
