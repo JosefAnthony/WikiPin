@@ -217,6 +217,21 @@ def auth_status():
     return jsonify({"authed": False})
 
 
+@app.route("/api/health")
+def health():
+    """Public, secret-free view of the switches this process loaded.
+
+    Useful after changing toolforge envvars: it proves whether the running
+    workers picked up the new value or are still serving an old environment.
+    """
+    return jsonify({
+        "ok": True,
+        "live_writes": config.LIVE_WM_WRITES,
+        "oauth_configured": wm_oauth.is_configured(),
+        "dev_auth": config.DEV_AUTH,
+    })
+
+
 # ---------------------------------------------------------------------------
 # Wikidata search (public)
 # ---------------------------------------------------------------------------
