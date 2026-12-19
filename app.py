@@ -789,6 +789,34 @@ def wikidata_search():
         return jsonify({"error": tr("Wikidata search failed: {error}", error=exc)}), 502
 
 
+@app.get("/api/wikidata/nearby")
+def wikidata_nearby():
+    """Find nearby Wikidata places with coordinates but no Commons image (P18)."""
+    latitude = request.args.get("lat", type=float)
+    longitude = request.args.get("lon", type=float)
+    if latitude is None or longitude is None:
+        return jsonify({"error": tr("Latitude and longitude are required.")}), 400
+    radius = request.args.get("radius", default=5000, type=int)
+    limit = request.args.get("limit", default=30, type=int)
+    if radius is None:
+        radius = 5000
+    if limit is None:
+        limit = 30
+    try:
+        result = wm_wikidata.find_nearby_missing_photos(
+            latitude,
+            longitude,
+            radius_m=radius,
+            limit=limit,
+            lang=ui_language(),
+        )
+        return jsonify(result)
+    except ValueError:
+        return jsonify({"error": tr("Latitude and longitude must be valid coordinates.")}), 400
+    except Exception as exc:
+        return jsonify({"error": tr("Nearby Wikidata lookup failed: {error}", error=exc)}), 502
+
+
 @app.get("/api/wikidata/item/<qid>")
 def wikidata_item(qid):
     try:

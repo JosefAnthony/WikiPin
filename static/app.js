@@ -1,4 +1,4 @@
-﻿const $ = (selector, root = document) => root.querySelector(selector);
+const $ = (selector, root = document) => root.querySelector(selector);
 const config = window.TM_CONFIG || {};
 
 function escapeHtml(value) {
@@ -2098,13 +2098,68 @@ function bindEvents() {
   });
 }
 
+function prefillFromQueryParams() {
+  if (!$("#submissionForm")) return;
+  const params = new URLSearchParams(window.location.search);
+  const rawQid = (params.get("qid") || "").trim().toUpperCase();
+  const siteName = (params.get("site_name") || "").trim();
+  const description = (params.get("description") || "").trim();
+  const rawLat = params.get("lat");
+  const rawLon = params.get("lon");
+  const parsedLat = rawLat !== null && rawLat !== "" ? Number(rawLat) : NaN;
+  const parsedLon = rawLon !== null && rawLon !== "" ? Number(rawLon) : NaN;
+  const validCoords = (
+    Number.isFinite(parsedLat) &&
+    Number.isFinite(parsedLon) &&
+    parsedLat >= -90 &&
+    parsedLat <= 90 &&
+    parsedLon >= -180 &&
+    parsedLon <= 180
+  );
+
+  if (/^Q\d+$/.test(rawQid)) {
+    selectWdSuggestion({
+      id: rawQid,
+      label: siteName || rawQid,
+      description,
+      latitude: validCoords ? parsedLat : undefined,
+      longitude: validCoords ? parsedLon : undefined,
+      instance_of: []
+    });
+    const extra = $("#placeExtraDetails");
+    if (extra && description) extra.open = true;
+    const msg = $("#message");
+    if (msg) {
+      msg.textContent = t("Place details pre-filled from the map. Add your photo to publish it to Commons and {qid}.", { qid: rawQid });
+      msg.className = "form-message";
+    }
+    return;
+  }
+
+  if (siteName && $("#siteName") && !$("#siteName").value.trim()) {
+    $("#siteName").value = siteName;
+  }
+  if (description && $("#description") && !$("#description").value.trim()) {
+    $("#description").value = description;
+  }
+  if (validCoords && !hasCoords()) {
+    setCoords(parsedLat, parsedLon, {
+      pan: true,
+      status: t("Location from map"),
+      kind: "ok"
+    });
+  }
+  markStepState();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   syncReleaseRightsUi();
   syncSiteTypeUi();
   refreshAuth();
-  markStepState();
   if (hasCoords()) updateLocationStatus(t("Coordinates set"), "ok");
+  prefillFromQueryParams();
+  markStepState();
   try {
     if (sessionStorage.getItem("wikipinScrollToSaved")) {
       sessionStorage.removeItem("wikipinScrollToSaved");
