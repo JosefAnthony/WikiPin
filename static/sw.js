@@ -7,6 +7,7 @@ const SHELL_ASSETS = [
   "/static/i18n.js",
   "/static/category-typeahead.js",
   "/static/offline.js",
+  "/static/photo-exif.js",
   "/static/app.js",
   "/static/manifest.webmanifest",
   "/static/icon.svg",
