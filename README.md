@@ -191,3 +191,37 @@ across retries; and
 `/sw.js` serves the service worker with root scope. The interface language
 switcher works offline using cached localized pages, and prefetch requests do
 not change the visitor's saved language.
+
+### Install as a mobile app
+
+WikiPin is installable as a Progressive Web App on Android, desktop, and iOS.
+`static/manifest.webmanifest` defines a stable app `id`, standalone display,
+theme colors, and PNG icons: 192×192 and 512×512 standard icons, dedicated
+maskable icons with the pin inside the safe zone, and the existing SVG icon.
+`templates/_pwa_head.html` is included by every page template and adds
+`viewport-fit=cover`, theme-color, iOS standalone metadata, the web app manifest
+link, an Apple touch icon, and PNG favicons.
+
+- Browsers that fire `beforeinstallprompt` (Android Chrome and desktop
+  Chromium-based browsers) show an **Install app** button in the header. It
+  opens the browser install prompt, reports **WikiPin installed on this
+  device.** after installation, and hides itself when WikiPin is already
+  running in standalone mode.
+- iOS Safari does not implement `beforeinstallprompt`, so on iPhone and iPad
+  the **Install app** button opens an install hint explaining how to tap
+  **Share** and choose **Add to Home Screen**. The hint is also shown after the
+  first visit until dismissed with **Got it**; the dismissal is stored in
+  `localStorage` under `wikipin.installHintDismissed`.
+- Mobile pages respect `safe-area-inset-*` on the sticky header, main content,
+  cards, toasts, and bottom action bars so content clears notches and home
+  indicators when installed in standalone mode. Form controls use a 16px font
+  size to avoid automatic zoom on iOS, and latitude/longitude fields accept a
+  decimal keyboard.
+- On screens up to 640px wide, `.form-actions` rows such as the contribution
+  form's **Save draft** area stick to the bottom of the viewport with a 44px
+  primary button. A `#mobilePendingBadge` link to the Offline queue appears in
+  the contribution action bar whenever photographs are waiting to upload,
+  showing the same pending-photograph count as the offline panel.
+- The service worker precaches the PNG icons and Apple touch icon alongside the
+  SVG icon, manifest, styles, scripts, and home page so installed launches
+  stay complete offline.

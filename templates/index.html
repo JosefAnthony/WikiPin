@@ -2,11 +2,9 @@
 <html lang="{{ ui_lang }}"{% if ui_rtl %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ t('WikiPin — Add a place photo to Wikimedia') }}</title>
+  {% include '_pwa_head.html' %}
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
-  <meta name="theme-color" content="#1d5f8a">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -43,6 +41,7 @@
           <a class="navlink navlink-button" href="{{ url_for('login') }}">{{ t('Sign in with Wikimedia') }}</a>
         {% endif %}
       </div>
+      <button type="button" id="installAppBtn" class="navlink install-app-btn" hidden>{{ t('Install app') }}</button>
     </nav>
   </div>
 </header>
@@ -52,6 +51,14 @@
     <p class="eyebrow">{{ t('Wikimedia Commons + Wikidata') }}</p>
     <h1>{{ t('Add a place photo') }}</h1>
     <p class="page-lead">{{ t('Upload a photo you took yourself and connect it to Wikimedia Commons and Wikidata.') }}</p>
+  </div>
+
+  <div id="installHint" class="install-hint" role="status" hidden>
+    <div class="install-hint-copy">
+      <strong>{{ t('Install WikiPin') }}</strong>
+      <span>{{ t('Tap Share, then Add to Home Screen to install WikiPin for faster access and reliable offline storage.') }}</span>
+    </div>
+    <button type="button" id="dismissInstallHintBtn" class="button small secondary">{{ t('Got it') }}</button>
   </div>
 
   {% with messages = get_flashed_messages() %}
@@ -253,10 +260,10 @@
           <div class="details-body">
             <div class="grid">
               <label for="latitude">{{ t('Latitude') }} <span class="req">{{ t('required') }}</span>
-                <input id="latitude" name="latitude" type="number" step="any" min="-90" max="90" required placeholder="{{ t('e.g. 6.45407') }}">
+                <input id="latitude" name="latitude" type="number" inputmode="decimal" step="any" min="-90" max="90" required placeholder="{{ t('e.g. 6.45407') }}">
               </label>
               <label for="longitude">{{ t('Longitude') }} <span class="req">{{ t('required') }}</span>
-                <input id="longitude" name="longitude" type="number" step="any" min="-180" max="180" required placeholder="{{ t('e.g. 3.39467') }}">
+                <input id="longitude" name="longitude" type="number" inputmode="decimal" step="any" min="-180" max="180" required placeholder="{{ t('e.g. 3.39467') }}">
               </label>
             </div>
             <div class="map-picker">
@@ -308,6 +315,7 @@
 
       <div class="form-actions">
         <button class="button primary" type="submit" id="saveBtn">{{ t('Save draft') }}</button>
+        <a id="mobilePendingBadge" class="mobile-pending-badge" href="#offlinePanel" hidden></a>
         <p class="muted small-note">{{ t('You will review it below before publishing.') }}</p>
       </div>
       <p id="message" class="form-message" aria-live="polite"></p>

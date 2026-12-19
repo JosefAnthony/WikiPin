@@ -2,8 +2,8 @@
 <html lang="{{ ui_lang }}"{% if ui_rtl %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ campaign.name }} - {{ t('Campaign dashboard') }} - WikiPin</title>
+  {% include '_pwa_head.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from PIL import Image
 from werkzeug.datastructures import MultiDict
 
 import app as app_module
@@ -319,23 +320,66 @@ class OfflinePublishSafetyTests(OfflineSyncBase):
 class OfflineShellAssetsTests(OfflineSyncBase):
     def test_service_worker_route_and_headers(self):
         res = self.client.get("/sw.js")
-        self.assertEqual(res.status_code, 200)
-        self.assertIn("javascript", res.headers["Content-Type"])
-        self.assertEqual(res.headers["Service-Worker-Allowed"], "/")
-        self.assertIn("no-cache", res.headers["Cache-Control"])
-        body = res.get_data(as_text=True)
+        try:
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("javascript", res.headers["Content-Type"])
+            self.assertEqual(res.headers["Service-Worker-Allowed"], "/")
+            self.assertIn("no-cache", res.headers["Cache-Control"])
+            body = res.get_data(as_text=True)
+        finally:
+            res.close()
         self.assertIn("wikipin-pages-v1", body)
         self.assertIn("wikipin-pending-uploads", body)
 
     def test_manifest_is_served_with_json_mime_type(self):
         res = self.client.get("/static/manifest.webmanifest")
-        self.assertEqual(res.status_code, 200)
-        self.assertIn("application/manifest+json", res.headers["Content-Type"])
-        manifest = json.loads(res.get_data(as_text=True))
+        try:
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("application/manifest+json", res.headers["Content-Type"])
+            manifest = json.loads(res.get_data(as_text=True))
+        finally:
+            res.close()
+        self.assertEqual(manifest["id"], "/")
         self.assertEqual(manifest["start_url"], "/")
         self.assertEqual(manifest["display"], "standalone")
-        self.assertTrue(manifest["icons"])
-        self.assertEqual(self.client.get("/static/icon.svg").status_code, 200)
+        icons = {icon["src"]: icon for icon in manifest["icons"]}
+        expected_icons = {
+            "/static/icon-192.png": ("192x192", "image/png", "any"),
+            "/static/icon-512.png": ("512x512", "image/png", "any"),
+            "/static/icon-maskable-192.png": ("192x192", "image/png", "maskable"),
+            "/static/icon-maskable-512.png": ("512x512", "image/png", "maskable"),
+            "/static/icon.svg": ("any", "image/svg+xml", "any"),
+        }
+        for src, (sizes, mime_type, purpose) in expected_icons.items():
+            self.assertIn(src, icons, src)
+            self.assertEqual(icons[src]["sizes"], sizes, src)
+            self.assertEqual(icons[src]["type"], mime_type, src)
+            self.assertEqual(icons[src]["purpose"], purpose, src)
+            icon_res = self.client.get(src)
+            try:
+                self.assertEqual(icon_res.status_code, 200, src)
+                self.assertIn(mime_type, icon_res.headers["Content-Type"], src)
+            finally:
+                icon_res.close()
+
+    def test_pwa_icons_are_valid_pngs_with_safe_area_layout(self):
+        expected = {
+            "static/icon-192.png": (192, 192, True),
+            "static/icon-512.png": (512, 512, True),
+            "static/icon-maskable-192.png": (192, 192, False),
+            "static/icon-maskable-512.png": (512, 512, False),
+            "static/apple-touch-icon.png": (180, 180, False),
+        }
+        for rel, (width, height, rounded) in expected.items():
+            with Image.open(ROOT / rel) as icon:
+                self.assertEqual(icon.format, "PNG", rel)
+                self.assertEqual(icon.size, (width, height), rel)
+                self.assertEqual(icon.mode, "RGBA", rel)
+                corner_alpha = icon.getpixel((0, 0))[3]
+                if rounded:
+                    self.assertEqual(corner_alpha, 0, rel)
+                else:
+                    self.assertEqual(corner_alpha, 255, rel)
 
     def test_home_page_includes_offline_ui_and_cacheable_campaign_data(self):
         campaign_id = db.create_campaign({
@@ -369,6 +413,16 @@ class OfflineShellAssetsTests(OfflineSyncBase):
             'id="autosaveBannerText"',
             'id="restoreAutosaveBtn"',
             'id="discardAutosaveBtn"',
+            'content="width=device-width,initial-scale=1,viewport-fit=cover"',
+            'name="theme-color" content="#1d5f8a"',
+            'name="apple-mobile-web-app-capable" content="yes"',
+            'name="apple-mobile-web-app-title" content="WikiPin"',
+            'rel="apple-touch-icon"',
+            'id="installAppBtn"',
+            'id="installHint"',
+            'id="dismissInstallHintBtn"',
+            'id="mobilePendingBadge"',
+            'inputmode="decimal"',
         ]:
             self.assertIn(snippet, html)
         self.assertIn(f'value="{campaign_id}"', html)
@@ -402,6 +456,116 @@ class OfflineShellAssetsTests(OfflineSyncBase):
         ]:
             self.assertIn(snippet, offline_js)
         self.assertIn(".autosave-banner", style_css)
+
+    def test_pwa_head_metadata_is_shared_by_all_page_templates(self):
+        for rel in [
+            "templates/index.html",
+            "templates/map.html",
+            "templates/campaigns.html",
+            "templates/campaign_dashboard.html",
+        ]:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("{% include '_pwa_head.html' %}", text, rel)
+
+        campaign_id = db.create_campaign({
+            "name": "PWA Campaign",
+            "description": "Shared head metadata check.",
+            "organizer": "Team",
+            "start_date": "2026-01-01",
+            "end_date": "2026-12-31",
+            "location": "Nigeria",
+            "commons_category": "Wiki Loves Monuments",
+            "project_url": "https://example.org/campaign",
+            "is_active": True,
+        })
+        self.login()
+        with patch.object(config, "DEV_AUTH", True):
+            for path in ["/", "/map", "/campaigns", f"/campaigns/{campaign_id}"]:
+                res = self.client.get(path)
+                self.assertEqual(res.status_code, 200, path)
+                html = res.get_data(as_text=True)
+                for snippet in [
+                    'content="width=device-width,initial-scale=1,viewport-fit=cover"',
+                    'name="theme-color" content="#1d5f8a"',
+                    'name="mobile-web-app-capable" content="yes"',
+                    'name="apple-mobile-web-app-capable" content="yes"',
+                    'name="apple-mobile-web-app-status-bar-style" content="default"',
+                    'name="apple-mobile-web-app-title" content="WikiPin"',
+                    'rel="manifest"',
+                    'rel="apple-touch-icon"',
+                    "apple-touch-icon.png",
+                    "icon-192.png",
+                ]:
+                    self.assertIn(snippet, html, f"{path} missing {snippet!r}")
+
+    def test_mobile_pwa_install_and_sticky_action_bar_wiring(self):
+        app_js = (ROOT / "static/app.js").read_text(encoding="utf-8")
+        offline_js = (ROOT / "static/offline.js").read_text(encoding="utf-8")
+        style_css = (ROOT / "static/style.css").read_text(encoding="utf-8")
+        sw_res = self.client.get("/sw.js")
+        try:
+            sw_js = sw_res.get_data(as_text=True)
+        finally:
+            sw_res.close()
+
+        for snippet in [
+            "INSTALL_HINT_STORAGE_KEY",
+            '"wikipin.installHintDismissed"',
+            "isStandaloneMode",
+            "isIosDevice",
+            "installHintDismissed",
+            "setInstallHintDismissed",
+            "updateInstallUi",
+            "handleInstallClick",
+            "initInstallPrompt",
+            'addEventListener("beforeinstallprompt"',
+            'addEventListener("appinstalled"',
+            'promptEvent.prompt()',
+            '$("#installAppBtn")',
+            '$("#installHint")',
+            '$("#dismissInstallHintBtn")',
+            't("WikiPin installed on this device.")',
+        ]:
+            self.assertIn(snippet, app_js)
+
+        for snippet in [
+            'document.getElementById("mobilePendingBadge")',
+            "mobileBadge.hidden = pending === 0",
+            "mobileBadge.textContent = pendingText",
+            "mobileBadge.dataset.pendingItems",
+            "pendingText",
+        ]:
+            self.assertIn(snippet, offline_js)
+
+        for snippet in [
+            "env(safe-area-inset-top",
+            "env(safe-area-inset-bottom",
+            "env(safe-area-inset-left",
+            "env(safe-area-inset-right",
+            ".install-app-btn",
+            ".install-hint",
+            ".mobile-pending-badge",
+            "position: sticky",
+            "min-height: 44px",
+        ]:
+            self.assertIn(snippet, style_css)
+        self.assertRegex(
+            style_css,
+            r"input,\s*select,\s*textarea\s*\{[^}]*font-size:\s*16px",
+        )
+        self.assertRegex(
+            style_css,
+            r"\.language-switcher select\s*\{[^}]*font-size:\s*16px",
+        )
+
+        for asset in [
+            "/static/icon-192.png",
+            "/static/icon-512.png",
+            "/static/icon-maskable-192.png",
+            "/static/icon-maskable-512.png",
+            "/static/apple-touch-icon.png",
+        ]:
+            self.assertIn(asset, sw_js)
 
     def test_prefetch_request_does_not_change_saved_interface_language(self):
         with self.client.session_transaction() as sess:
@@ -439,6 +603,14 @@ class OfflineShellAssetsTests(OfflineSyncBase):
         }
         self.assertIn("Sync now", offline_keys)
         self.assertIn("Offline queue", keys)
+        for key in [
+            "Install app",
+            "Install WikiPin",
+            "Tap Share, then Add to Home Screen to install WikiPin for faster access and reliable offline storage.",
+            "Got it",
+            "WikiPin installed on this device.",
+        ]:
+            self.assertIn(key, keys)
         for code in LOCALE_CODES:
             catalog = i18n.TRANSLATIONS[code]
             missing = sorted(key for key in keys if key not in catalog)
