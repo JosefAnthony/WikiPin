@@ -139,11 +139,19 @@
     <div class="card-header">
       <h2>{{ t('Configured campaigns') }}</h2>
       <p class="muted">{{ t('Create a campaign to group contributions and apply campaign metadata when publishing.') }}</p>
+      <div class="grid" style="margin-top: 12px;">
+        <input id="campaignFilterSearch" type="search" placeholder="{{ t('Filter by name or location...') }}" aria-label="{{ t('Filter by name or location...') }}">
+        <select id="campaignFilterStatus" aria-label="{{ t('Status') }}">
+          <option value="all">{{ t('All campaigns') }}</option>
+          <option value="active">{{ t('Active') }}</option>
+          <option value="inactive">{{ t('Inactive') }}</option>
+        </select>
+      </div>
     </div>
     {% if campaigns %}
-    <div class="campaign-list">
+    <div class="campaign-list" id="campaignList">
       {% for c in campaigns %}
-      <article class="campaign-item">
+      <article class="campaign-item" data-name="{{ (c.name ~ ' ' ~ (c.location or ''))|lower }}" data-status="{{ 'active' if c.is_active else 'inactive' }}">
         <div class="campaign-item-head">
           <div class="campaign-item-title">
             <strong>{{ c.name }}</strong>
@@ -151,7 +159,13 @@
           </div>
           <div class="campaign-item-actions">
             <a class="button small primary" href="{{ url_for('campaign_dashboard_page', campaign_id=c.id) }}">{{ t('View dashboard') }}</a>
+            <button type="button" class="button small secondary copy-invite-btn" data-invite-url="{{ url_for('home', campaign=c.id, _external=True) }}">{{ t('Copy invite link') }}</button>
+            <button type="button" class="button small secondary qr-campaign-btn" data-campaign-name="{{ c.name }}" data-invite-url="{{ url_for('home', campaign=c.id, _external=True) }}">{{ t('QR code') }}</button>
             <a class="button small secondary" href="{{ url_for('edit_campaign_page', campaign_id=c.id) }}">{{ t('Edit') }}</a>
+            <a class="button small secondary" href="{{ url_for('campaigns_page', clone=c.id) }}">{{ t('Duplicate') }}</a>
+            <form method="post" action="{{ url_for('toggle_campaign_view', campaign_id=c.id) }}">
+              <button class="button small secondary" type="submit">{{ t('Deactivate') if c.is_active else t('Activate') }}</button>
+            </form>
             <form method="post" action="{{ url_for('delete_campaign_view', campaign_id=c.id) }}" data-confirm="{{ t('Delete this campaign?') }}" onsubmit="return confirm(this.dataset.confirm)">
               <button class="button small danger" type="submit">{{ t('Delete') }}</button>
             </form>
@@ -182,8 +196,59 @@
   </section>
 </main>
 
+<dialog id="campaignQrDialog" style="border:1px solid #d5dbe1;border-radius:12px;padding:20px;max-width:340px;text-align:center;">
+  <h3 id="campaignQrTitle" style="margin-top:0"></h3>
+  <p id="campaignQrUrl" class="muted" style="font-size:12px;word-break:break-all"></p>
+  <img id="campaignQrImg" alt="Campaign QR code" style="width:220px;height:220px;margin:10px auto;display:block;border-radius:8px;border:1px solid #e1e6eb;">
+  <div style="display:flex;gap:8px;justify-content:center;margin-top:12px;">
+    <button type="button" class="button small secondary" onclick="document.getElementById('campaignQrDialog').close()">{{ t('Close') }}</button>
+    <a id="campaignQrDownload" class="button small primary" download="campaign-qr.png">{{ t('Download PNG') }}</a>
+  </div>
+</dialog>
+
 <script>
   window.TM_I18N = {{ js_i18n|tojson }};
+  (function() {
+    const searchEl = document.getElementById("campaignFilterSearch");
+    const statusEl = document.getElementById("campaignFilterStatus");
+    function applyCampaignFilters() {
+      const q = (searchEl && searchEl.value || "").trim().toLowerCase();
+      const st = (statusEl && statusEl.value) || "all";
+      document.querySelectorAll("#campaignList .campaign-item").forEach(item => {
+        const matchText = !q || (item.dataset.name || "").includes(q);
+        const matchStatus = st === "all" || item.dataset.status === st;
+        item.style.display = (matchText && matchStatus) ? "" : "none";
+      });
+    }
+    if (searchEl) searchEl.addEventListener("input", applyCampaignFilters);
+    if (statusEl) statusEl.addEventListener("change", applyCampaignFilters);
+
+    document.addEventListener("click", async e => {
+      const copyBtn = e.target.closest(".copy-invite-btn");
+      if (copyBtn) {
+        const url = copyBtn.dataset.inviteUrl;
+        try {
+          await navigator.clipboard.writeText(url);
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => { copyBtn.textContent = orig; }, 1600);
+        } catch (_) {
+          prompt("Copy campaign invite link:", url);
+        }
+        return;
+      }
+      const qrBtn = e.target.closest(".qr-campaign-btn");
+      if (qrBtn) {
+        const url = qrBtn.dataset.inviteUrl;
+        const qrSrc = "https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=" + encodeURIComponent(url);
+        document.getElementById("campaignQrTitle").textContent = qrBtn.dataset.campaignName;
+        document.getElementById("campaignQrUrl").textContent = url;
+        document.getElementById("campaignQrImg").src = qrSrc;
+        document.getElementById("campaignQrDownload").href = qrSrc;
+        document.getElementById("campaignQrDialog").showModal();
+      }
+    });
+  })();
 </script>
 <script src="{{ url_for('static', filename='i18n.js') }}"></script>
 <script src="{{ url_for('static', filename='category-typeahead.js') }}"></script>

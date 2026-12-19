@@ -368,6 +368,26 @@ def _render_campaigns_page(campaign=None, form_data=None, errors=None):
 @app.get("/campaigns")
 @requires_admin
 def campaigns_page():
+    clone_id = request.args.get("clone", "").strip()
+    if clone_id:
+        source = db.get_campaign(clone_id)
+        if source:
+            form_data = {
+                "name": f"{source.get('name') or ''} (Copy)".strip(),
+                "description": source.get("description") or "",
+                "objectives": source.get("objectives") or "",
+                "organizer": source.get("organizer") or "",
+                "start_date": source.get("start_date") or "",
+                "end_date": source.get("end_date") or "",
+                "location": source.get("location") or "",
+                "commons_category": source.get("commons_category") or "",
+                "project_url": source.get("project_url") or "",
+                "target_photos": source.get("target_photos") or "",
+                "target_items": source.get("target_items") or "",
+                "target_contributors": source.get("target_contributors") or "",
+                "is_active": bool(source.get("is_active")),
+            }
+            return _render_campaigns_page(form_data=form_data)
     return _render_campaigns_page()
 
 
@@ -447,6 +467,19 @@ def delete_campaign_view(campaign_id):
     return redirect(url_for("campaigns_page"))
 
 
+@app.post("/campaigns/<campaign_id>/toggle")
+@requires_admin
+def toggle_campaign_view(campaign_id):
+    new_state = db.toggle_campaign_active(campaign_id)
+    if new_state is None:
+        flash(tr("Campaign not found."))
+    elif new_state:
+        flash(tr("Campaign activated."))
+    else:
+        flash(tr("Campaign deactivated."))
+    return redirect(url_for("campaigns_page"))
+
+
 def _target_progress(value, target):
     try:
         target = int(target or 0)
@@ -493,6 +526,7 @@ def _campaign_dashboard_data(report):
         "history": report["history"],
         "recent_successes": report["recent_successes"],
         "recent_failures": report["recent_failures"],
+        "contributor_leaderboard": report["contributor_leaderboard"],
         "phase": phase,
         "time_percent": time_percent,
         "days_remaining": days_remaining,
@@ -600,6 +634,53 @@ def campaign_report_csv(campaign_id):
     return response
 
 
+@app.get("/campaigns/<campaign_id>/report.geojson")
+@requires_admin
+def campaign_report_geojson(campaign_id):
+    report = db.campaign_report(campaign_id)
+    if not report:
+        flash(tr("Campaign not found."))
+        return redirect(url_for("campaigns_page"))
+    campaign = report["campaign"]
+    features = []
+    for item in report["history"]:
+        lat = item.get("latitude")
+        lon = item.get("longitude")
+        if lat is None or lon is None:
+            continue
+        features.append({
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [lon, lat],
+            },
+            "properties": {
+                "id": item.get("id"),
+                "site_name": item.get("site_name"),
+                "site_type": item.get("site_type"),
+                "username": item.get("username"),
+                "combined_status": item.get("combined_status"),
+                "photo_count": item.get("photo_count") or 0,
+                "uploaded_photo_count": item.get("uploaded_photo_count") or 0,
+                "qid": item.get("qid"),
+                "commons_file": item.get("commons_file"),
+                "created_at": item.get("created_at"),
+            },
+        })
+    payload = {
+        "type": "FeatureCollection",
+        "name": campaign["name"],
+        "features": features,
+    }
+    filename = f"{secure_filename(campaign['name']) or campaign['id']}-report.geojson"
+    response = app.response_class(
+        json.dumps(payload, indent=2),
+        mimetype="application/geo+json; charset=utf-8",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Pages
 # ---------------------------------------------------------------------------
@@ -607,6 +688,7 @@ def campaign_report_csv(campaign_id):
 def home():
     identity = current_identity()
     username = identity.get("username") if identity else None
+    selected_campaign_id = request.args.get("campaign", "").strip()
     return render_template(
         "index.html",
         drafts=_attach_statements(db.list_open_submissions(username)),
@@ -617,6 +699,7 @@ def home():
         wikidata_status_labels=WIKIDATA_STATUS_LABELS,
         campaign=config.CAMPAIGN,
         campaigns=db.list_campaigns(active_only=True),
+        selected_campaign_id=selected_campaign_id,
         config_allowed_licenses=config.ALLOWED_LICENSES,
         license_options=config.LICENSE_OPTIONS,
         site_types=config.SITE_TYPES,
@@ -640,9 +723,16 @@ def service_worker():
 
 @app.route("/map")
 def map_page():
+    submissions = db.list_published_submissions()
+    campaign_filter = request.args.get("campaign", "").strip()
+    if campaign_filter:
+        submissions = [
+            s for s in submissions
+            if s.get("campaign_id") == campaign_filter or s.get("campaign") == campaign_filter
+        ]
     return render_template(
         "map.html",
-        submissions=db.list_published_submissions(),
+        submissions=submissions,
         session_username=(current_identity() or {}).get("username"),
     )
 
