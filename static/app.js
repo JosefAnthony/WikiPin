@@ -239,6 +239,17 @@ let lastPhotoCoords = null;
 let photoLocationRequest = 0;
 let editingQueueId = null;
 
+// ---- In-progress form autosave -------------------------------------------
+const AUTOSAVE_DELAY_MS = 600;
+let autosaveReady = false;
+let autosaveSuppressed = false;
+let autosaveTimer = null;
+let autosaveWriteChain = Promise.resolve();
+let autosaveBaselineDraft = "";
+let autosaveSavedSignature = "";
+let autosaveSavedPhotosSignature = null;
+let pendingRestoreDraft = null;
+
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes)) return "";
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -414,6 +425,7 @@ function removePhotoById(key) {
   }
   renderPhotoList();
   markStepState();
+  scheduleAutosave();
 }
 
 function resetPhotoUi() {
@@ -435,6 +447,7 @@ function clearPhoto() {
   updateLocationMessage(t("Tip: a photo with GPS metadata can fill this automatically."));
   updateLocationStatus(hasCoords() ? t("Coordinates set") : t("No coordinates yet"), hasCoords() ? "ok" : "muted");
   markStepState();
+  scheduleAutosave();
 }
 
 function addPhotos(files) {
@@ -484,6 +497,7 @@ function addPhotos(files) {
   if (newEntries.length && (!hasCoords() || !lastPhotoCoords)) {
     readPhotoLocationFromFiles(newEntries.map((entry) => entry.file), { fill: !hasCoords() });
   }
+  scheduleAutosave();
 }
 
 // ---- Location / map picker ----------------------------------------------
@@ -511,6 +525,7 @@ function setCoords(lat, lon, { pan = true, status = t("Coordinates set"), kind =
   updateLocationStatus(status, kind);
   syncMapFromInputs(pan);
   markStepState();
+  scheduleAutosave();
 }
 
 function initCoordMap() {
@@ -565,6 +580,7 @@ function clearLocation() {
   updateLocationStatus(t("No coordinates yet"), "muted");
   updateLocationMessage(t("Location cleared. Use a button above or type coordinates."));
   markStepState();
+  scheduleAutosave();
 }
 
 function geolocationErrorMessage(err) {
@@ -835,6 +851,7 @@ function updateWdSelectionUi() {
     if (clearBtn) clearBtn.disabled = true;
   }
   markStepState();
+  scheduleAutosave();
 }
 
 function hideWdSuggestions() {
@@ -1083,6 +1100,7 @@ function syncStatementsInput() {
     payload.push(item);
   }
   input.value = JSON.stringify(payload);
+  scheduleAutosave();
 }
 
 function setStatementSourceNote(text) {
@@ -1677,27 +1695,30 @@ function collectFormPayload(form) {
 }
 
 function resetContributionForm(form) {
-  selectedWd = null;
-  wdItemRequestId++;
-  for (const entry of statementEntries) {
-    entry.row?.remove();
-  }
-  statementEntries = [];
-  form.reset();
-  selectedWd = null;
-  descriptionAutofilled = null;
-  resetPhotoUi();
-  hideWdSuggestions();
-  clearPrefilledStatements();
-  setStatementSourceNote("");
-  syncStatementsInput();
-  updateStatementEmptyState();
-  updateWdSelectionUi();
-  syncReleaseRightsUi();
-  syncSiteTypeUi();
-  updateLocationStatus(t("No coordinates yet"), "muted");
-  updateLocationMessage(t("Tip: a photo with GPS metadata can fill this automatically."));
-  markStepState();
+  cancelPendingAutosave();
+  withAutosavePaused(() => {
+    selectedWd = null;
+    wdItemRequestId++;
+    for (const entry of statementEntries) {
+      entry.row?.remove();
+    }
+    statementEntries = [];
+    form.reset();
+    selectedWd = null;
+    descriptionAutofilled = null;
+    resetPhotoUi();
+    hideWdSuggestions();
+    clearPrefilledStatements();
+    setStatementSourceNote("");
+    syncStatementsInput();
+    updateStatementEmptyState();
+    updateWdSelectionUi();
+    syncReleaseRightsUi();
+    syncSiteTypeUi();
+    updateLocationStatus(t("No coordinates yet"), "muted");
+    updateLocationMessage(t("Tip: a photo with GPS metadata can fill this automatically."));
+    markStepState();
+  });
 }
 
 function fileFromQueuePhoto(photo) {
@@ -1737,6 +1758,310 @@ function fillFormFromPayload(form, payload) {
     if (key === "qid_confirmed") continue;
     elements[0].value = value;
   }
+}
+
+// ---- In-progress autosave / restore -------------------------------------
+function withAutosavePaused(callback) {
+  const previous = autosaveSuppressed;
+  autosaveSuppressed = true;
+  try {
+    return callback();
+  } finally {
+    autosaveSuppressed = previous;
+  }
+}
+
+function autosaveDraftSignature(payload, metadata) {
+  return JSON.stringify({ payload: payload || {}, metadata: metadata || {} });
+}
+
+function autosavePhotosSignature(photos) {
+  return JSON.stringify((photos || []).map((photo) => [
+    photo.name || "",
+    photo.type || "",
+    Number(photo.size) || 0,
+    Number(photo.lastModified) || 0
+  ]));
+}
+
+function buildAutosaveSnapshot(form) {
+  const payload = collectFormPayload(form);
+  const photos = selectedPhotos.map((entry) => ({
+    blob: entry.file,
+    name: entry.file.name,
+    type: entry.file.type || "image/jpeg",
+    size: entry.file.size,
+    lastModified: entry.file.lastModified
+  }));
+  const campaignSelect = $("#campaignId");
+  const selectedOption = campaignSelect && campaignSelect.selectedIndex >= 0
+    ? campaignSelect.options[campaignSelect.selectedIndex]
+    : null;
+  const metadata = {
+    selectedWd: selectedWd ? {
+      qid: selectedWd.qid,
+      label: selectedWd.label || "",
+      description: selectedWd.description || "",
+      latitude: typeof selectedWd.latitude === "number" ? selectedWd.latitude : null,
+      longitude: typeof selectedWd.longitude === "number" ? selectedWd.longitude : null
+    } : null,
+    descriptionAutofilled: descriptionAutofilled || null,
+    campaignName: campaignSelect && campaignSelect.value && selectedOption
+      ? selectedOption.textContent
+      : "",
+    lastPhotoCoords: lastPhotoCoords
+      ? { latitude: lastPhotoCoords.latitude, longitude: lastPhotoCoords.longitude }
+      : null
+  };
+  const draftSignature = autosaveDraftSignature(payload, metadata);
+  const photosSignature = autosavePhotosSignature(photos);
+  return {
+    payload,
+    photos,
+    metadata,
+    draftSignature,
+    photosSignature,
+    signature: draftSignature + "|" + photosSignature
+  };
+}
+
+function cancelPendingAutosave() {
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+  }
+  autosaveSavedSignature = "";
+  autosaveSavedPhotosSignature = null;
+}
+
+async function writeAutosaveSnapshot(form) {
+  if (!form || autosaveSuppressed || editingQueueId) return;
+  const api = offlineApi();
+  if (!api || typeof api.saveAutosaveDraft !== "function") return;
+  const snapshot = buildAutosaveSnapshot(form);
+  const hasContent = snapshot.photos.length > 0 || snapshot.draftSignature !== autosaveBaselineDraft;
+  if (!hasContent) {
+    autosaveSavedSignature = "";
+    autosaveSavedPhotosSignature = null;
+    if (typeof api.clearAutosaveDraft === "function") {
+      try { await api.clearAutosaveDraft(); } catch (_) {}
+    }
+    return;
+  }
+  if (snapshot.signature === autosaveSavedSignature) return;
+  const photosChanged = snapshot.photosSignature !== autosaveSavedPhotosSignature;
+  try {
+    await api.saveAutosaveDraft({
+      payload: snapshot.payload,
+      metadata: snapshot.metadata,
+      ...(photosChanged ? { photos: snapshot.photos } : {})
+    });
+    autosaveSavedSignature = snapshot.signature;
+    autosaveSavedPhotosSignature = snapshot.photosSignature;
+  } catch (_) {
+    // Autosave is best effort so storage failures never interrupt editing.
+  }
+}
+
+function persistAutosaveNow(form) {
+  if (!form) return autosaveWriteChain;
+  autosaveWriteChain = autosaveWriteChain.then(
+    () => writeAutosaveSnapshot(form),
+    () => writeAutosaveSnapshot(form)
+  );
+  return autosaveWriteChain;
+}
+
+function scheduleAutosave({ immediate = false } = {}) {
+  if (!autosaveReady || autosaveSuppressed || editingQueueId) return;
+  const form = $("#submissionForm");
+  if (!form) return;
+  if (pendingRestoreDraft) {
+    pendingRestoreDraft = null;
+    hideAutosaveBanner();
+  }
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+  }
+  if (immediate) {
+    persistAutosaveNow(form);
+    return;
+  }
+  autosaveTimer = setTimeout(() => {
+    autosaveTimer = null;
+    persistAutosaveNow(form);
+  }, AUTOSAVE_DELAY_MS);
+}
+
+function flushPendingAutosave() {
+  if (!autosaveReady || autosaveSuppressed || editingQueueId || !autosaveTimer) return;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = null;
+  const form = $("#submissionForm");
+  if (form) persistAutosaveNow(form);
+}
+
+function formatAutosaveTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return date.toLocaleString(document.documentElement.lang || undefined, {
+      dateStyle: "medium",
+      timeStyle: "short"
+    });
+  } catch (_) {
+    try { return date.toLocaleString(); } catch (__) { return ""; }
+  }
+}
+
+function showAutosaveBanner(draft) {
+  const banner = $("#autosaveBanner");
+  const text = $("#autosaveBannerText");
+  if (!banner || !text) return;
+  const when = formatAutosaveTime(draft && draft.savedAt);
+  text.textContent = when
+    ? t("Unsaved draft autosaved at {time}. Restore it to continue where you left off, or discard it.", { time: when })
+    : t("Unsaved draft found on this device. Restore it to continue where you left off, or discard it.");
+  banner.hidden = false;
+}
+
+function hideAutosaveBanner() {
+  const banner = $("#autosaveBanner");
+  if (banner) banner.hidden = true;
+}
+
+function clearStoredAutosave() {
+  pendingRestoreDraft = null;
+  hideAutosaveBanner();
+  cancelPendingAutosave();
+  const api = offlineApi();
+  const runClear = () => {
+    if (!api || typeof api.clearAutosaveDraft !== "function") return Promise.resolve();
+    try {
+      return Promise.resolve(api.clearAutosaveDraft()).catch(() => {});
+    } catch (_) {
+      return Promise.resolve();
+    }
+  };
+  autosaveWriteChain = autosaveWriteChain.then(runClear, runClear);
+  return autosaveWriteChain;
+}
+
+async function loadPendingAutosave() {
+  const api = offlineApi();
+  if (!api || typeof api.getAutosaveDraft !== "function") return;
+  let draft = null;
+  try {
+    draft = await api.getAutosaveDraft();
+  } catch (_) {
+    draft = null;
+  }
+  if (!draft) return;
+  pendingRestoreDraft = draft;
+  showAutosaveBanner(draft);
+}
+
+function restoreFormFromAutosave(form, draft) {
+  const payload = (draft && draft.payload) || {};
+  const metadata = (draft && draft.metadata) || {};
+  resetContributionForm(form);
+  fillFormFromPayload(form, payload);
+  const campaignSelect = $("#campaignId");
+  if (campaignSelect && payload.campaign_id) {
+    const hasOption = Array.from(campaignSelect.options).some(
+      (option) => option.value === payload.campaign_id
+    );
+    if (!hasOption) {
+      const option = document.createElement("option");
+      option.value = payload.campaign_id;
+      option.textContent = metadata.campaignName || payload.campaign_id;
+      campaignSelect.appendChild(option);
+    }
+    campaignSelect.value = payload.campaign_id;
+  }
+  selectedWd = metadata.selectedWd && metadata.selectedWd.qid
+    ? { ...metadata.selectedWd }
+    : (payload.qid ? {
+        qid: payload.qid,
+        label: payload.site_name || payload.qid,
+        description: payload.description || ""
+      } : null);
+  const newItem = $("#newItemConfirmed");
+  if (newItem) newItem.checked = !selectedWd && payload.new_item_confirmed === "1";
+  let statements = [];
+  try {
+    if (typeof payload.statements === "string" && payload.statements.trim()) {
+      statements = JSON.parse(payload.statements);
+    } else if (Array.isArray(payload.statements)) {
+      statements = payload.statements;
+    }
+  } catch (_) {
+    statements = [];
+  }
+  if (!Array.isArray(statements)) statements = [];
+  applyQueuedStatements(statements);
+  descriptionAutofilled = metadata.descriptionAutofilled || null;
+  lastPhotoCoords = metadata.lastPhotoCoords &&
+    typeof metadata.lastPhotoCoords.latitude === "number" &&
+    typeof metadata.lastPhotoCoords.longitude === "number"
+    ? { latitude: metadata.lastPhotoCoords.latitude, longitude: metadata.lastPhotoCoords.longitude }
+    : null;
+  selectedPhotos = [];
+  for (const photo of Array.isArray(draft.photos) ? draft.photos : []) {
+    const file = fileFromQueuePhoto(photo);
+    if (!file) continue;
+    selectedPhotos.push({
+      key: "p" + (nextPhotoKey++),
+      file,
+      objectUrl: URL.createObjectURL(file),
+      status: "unchecked",
+      local: null,
+      commons: null,
+      message: ""
+    });
+  }
+  const photoBtn = $("#photoLocationBtn");
+  if (photoBtn) photoBtn.disabled = !selectedPhotos.length || !lastPhotoCoords;
+  renderPhotoList();
+  syncReleaseRightsUi();
+  syncSiteTypeUi();
+  updateWdSelectionUi();
+  if (hasCoords()) {
+    updateLocationStatus(t("Coordinates set"), "ok");
+    syncMapFromInputs(true);
+  } else {
+    updateLocationStatus(t("No coordinates yet"), "muted");
+  }
+  updateLocationMessage(hasCoords()
+    ? t("Coordinates set")
+    : t("Tip: a photo with GPS metadata can fill this automatically."));
+  markStepState();
+  return true;
+}
+
+function restorePendingAutosave() {
+  const draft = pendingRestoreDraft;
+  const form = $("#submissionForm");
+  if (!draft || !form) return;
+  pendingRestoreDraft = null;
+  hideAutosaveBanner();
+  withAutosavePaused(() => {
+    restoreFormFromAutosave(form, draft);
+  });
+  const snapshot = buildAutosaveSnapshot(form);
+  autosaveSavedSignature = snapshot.signature;
+  autosaveSavedPhotosSignature = snapshot.photosSignature;
+  selectedPhotos.forEach((entry) => checkPhotoDuplicateEntry(entry));
+  setFormMessage(t("Autosaved draft restored. Review it before saving."), "success");
+  toast(t("Autosaved draft restored."), "success");
+  markStepState();
+}
+
+async function discardPendingAutosave() {
+  await clearStoredAutosave();
+  toast(t("Autosaved draft discarded."), "info");
 }
 
 function showEditingBanner(record) {
@@ -1785,9 +2110,10 @@ function finishQueueEdit() {
   }
 }
 
-function cancelQueueEdit() {
+async function cancelQueueEdit() {
   finishQueueEdit();
   const form = $("#submissionForm");
+  await clearStoredAutosave();
   if (form) resetContributionForm(form);
   setFormMessage("", "");
 }
@@ -1811,65 +2137,68 @@ async function editQueuedContribution(id) {
     if (typeof api.endEdit === "function") api.endEdit(id);
     return;
   }
-  resetContributionForm(form);
-  const payload = record.payload || {};
-  fillFormFromPayload(form, payload);
-  selectedWd = payload.qid ? {
-    qid: payload.qid,
-    label: payload.site_name || payload.qid,
-    description: payload.description || ""
-  } : null;
-  const newItem = $("#newItemConfirmed");
-  if (newItem) newItem.checked = !payload.qid && payload.new_item_confirmed === "1";
-  let statements = [];
-  try {
-    statements = JSON.parse(payload.statements || "[]");
-  } catch (_) {
-    statements = [];
-  }
-  if (applyQueuedStatements(statements)) {
-    setStatementSourceNote(t("These statement changes were saved with this queued contribution."));
-  }
-  const campaignSelect = $("#campaignId");
-  if (campaignSelect && payload.campaign_id) {
-    const hasOption = Array.from(campaignSelect.options).some(
-      (option) => option.value === payload.campaign_id
-    );
-    if (!hasOption) {
-      const option = document.createElement("option");
-      option.value = payload.campaign_id;
-      option.textContent = record.campaignName || payload.campaign_id;
-      campaignSelect.appendChild(option);
+  await clearStoredAutosave();
+  withAutosavePaused(() => {
+    resetContributionForm(form);
+    const payload = record.payload || {};
+    fillFormFromPayload(form, payload);
+    selectedWd = payload.qid ? {
+      qid: payload.qid,
+      label: payload.site_name || payload.qid,
+      description: payload.description || ""
+    } : null;
+    const newItem = $("#newItemConfirmed");
+    if (newItem) newItem.checked = !payload.qid && payload.new_item_confirmed === "1";
+    let statements = [];
+    try {
+      statements = JSON.parse(payload.statements || "[]");
+    } catch (_) {
+      statements = [];
     }
-    campaignSelect.value = payload.campaign_id;
-  }
-  selectedPhotos = [];
-  for (const photo of record.photos || []) {
-    const file = fileFromQueuePhoto(photo);
-    if (!file) continue;
-    selectedPhotos.push({
-      key: "p" + (nextPhotoKey++),
-      file,
-      objectUrl: URL.createObjectURL(file),
-      status: "saved",
-      local: null,
-      commons: null,
-      message: ""
-    });
-  }
-  renderPhotoList();
-  syncReleaseRightsUi();
-  updateWdSelectionUi();
-  if (hasCoords()) {
-    updateLocationStatus(t("Coordinates set"), "ok");
-    syncMapFromInputs(true);
-  } else {
-    updateLocationStatus(t("No coordinates yet"), "muted");
-  }
-  updateLocationMessage(t("Editing a contribution saved on this device."));
-  editingQueueId = id;
-  showEditingBanner(record);
-  markStepState();
+    if (applyQueuedStatements(statements)) {
+      setStatementSourceNote(t("These statement changes were saved with this queued contribution."));
+    }
+    const campaignSelect = $("#campaignId");
+    if (campaignSelect && payload.campaign_id) {
+      const hasOption = Array.from(campaignSelect.options).some(
+        (option) => option.value === payload.campaign_id
+      );
+      if (!hasOption) {
+        const option = document.createElement("option");
+        option.value = payload.campaign_id;
+        option.textContent = record.campaignName || payload.campaign_id;
+        campaignSelect.appendChild(option);
+      }
+      campaignSelect.value = payload.campaign_id;
+    }
+    selectedPhotos = [];
+    for (const photo of record.photos || []) {
+      const file = fileFromQueuePhoto(photo);
+      if (!file) continue;
+      selectedPhotos.push({
+        key: "p" + (nextPhotoKey++),
+        file,
+        objectUrl: URL.createObjectURL(file),
+        status: "saved",
+        local: null,
+        commons: null,
+        message: ""
+      });
+    }
+    renderPhotoList();
+    syncReleaseRightsUi();
+    updateWdSelectionUi();
+    if (hasCoords()) {
+      updateLocationStatus(t("Coordinates set"), "ok");
+      syncMapFromInputs(true);
+    } else {
+      updateLocationStatus(t("No coordinates yet"), "muted");
+    }
+    updateLocationMessage(t("Editing a contribution saved on this device."));
+    editingQueueId = id;
+    showEditingBanner(record);
+    markStepState();
+  });
   const queue = await api.getQueue();
   if (typeof api.renderQueue === "function") api.renderQueue(queue);
   $("#submit")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1943,6 +2272,7 @@ async function saveContributionLocally(form, btn, { clientId, fromNetworkFailure
     // Restore the button before the editing banner resets its label.
     setButtonLoading(btn, false);
     if (editing) finishQueueEdit();
+    await clearStoredAutosave();
     resetContributionForm(form);
     setFormMessage(savedMessage, "success");
     toast(
@@ -2028,6 +2358,7 @@ async function submitContribution(e) {
       }
       throw new Error(data.error || t("Submission failed."));
     }
+    await clearStoredAutosave();
     setFormMessage(t("Draft saved. Review it below and publish when ready."), "success");
     toast(t("Draft saved."), "success");
     try { sessionStorage.setItem("wikipinScrollToSaved", "1"); } catch (_) {}
@@ -2347,6 +2678,14 @@ function bindEvents() {
 
   $("#submissionForm")?.addEventListener("submit", submitContribution);
   $("#cancelEditBtn")?.addEventListener("click", cancelQueueEdit);
+  $("#restoreAutosaveBtn")?.addEventListener("click", restorePendingAutosave);
+  $("#discardAutosaveBtn")?.addEventListener("click", () => { discardPendingAutosave(); });
+  $("#submissionForm")?.addEventListener("input", () => scheduleAutosave());
+  $("#submissionForm")?.addEventListener("change", () => scheduleAutosave());
+  window.addEventListener("pagehide", flushPendingAutosave);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushPendingAutosave();
+  });
 
   document.querySelectorAll('input[name="work_origin"], input[name="authorship"], input[name="license"]').forEach((el) => {
     el.addEventListener("change", () => {
@@ -2391,4 +2730,17 @@ document.addEventListener("DOMContentLoaded", () => {
       if (saved) setTimeout(() => saved.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     }
   } catch (_) {}
+  const form = $("#submissionForm");
+  if (form) {
+    autosaveBaselineDraft = buildAutosaveSnapshot(form).draftSignature;
+  }
+  loadPendingAutosave().finally(() => {
+    autosaveReady = true;
+    if (!pendingRestoreDraft && form) {
+      const snapshot = buildAutosaveSnapshot(form);
+      if (snapshot.photos.length || snapshot.draftSignature !== autosaveBaselineDraft) {
+        scheduleAutosave();
+      }
+    }
+  });
 });

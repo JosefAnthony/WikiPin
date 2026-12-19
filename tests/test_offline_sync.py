@@ -365,6 +365,10 @@ class OfflineShellAssetsTests(OfflineSyncBase):
             "manifest.webmanifest",
             'data-offline-campaigns',
             'id="campaignId"',
+            'id="autosaveBanner"',
+            'id="autosaveBannerText"',
+            'id="restoreAutosaveBtn"',
+            'id="discardAutosaveBtn"',
         ]:
             self.assertIn(snippet, html)
         self.assertIn(f'value="{campaign_id}"', html)
@@ -372,6 +376,32 @@ class OfflineShellAssetsTests(OfflineSyncBase):
         self.assertIn('data-project-url="https://example.org/campaign"', html)
         self.assertIn("languages:", html)
         self.assertIn('"fr"', html)
+
+    def test_in_progress_autosave_wiring_is_served(self):
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('id="autosaveBanner"', res.get_data(as_text=True))
+        app_js = (ROOT / "static/app.js").read_text(encoding="utf-8")
+        offline_js = (ROOT / "static/offline.js").read_text(encoding="utf-8")
+        style_css = (ROOT / "static/style.css").read_text(encoding="utf-8")
+        for snippet in [
+            "scheduleAutosave",
+            "loadPendingAutosave",
+            "restorePendingAutosave",
+            "discardPendingAutosave",
+            "getAutosaveDraft",
+            "saveAutosaveDraft",
+            "clearAutosaveDraft",
+            'addEventListener("pagehide"',
+        ]:
+            self.assertIn(snippet, app_js)
+        for snippet in [
+            "getAutosaveDraft",
+            "saveAutosaveDraft",
+            "clearAutosaveDraft",
+        ]:
+            self.assertIn(snippet, offline_js)
+        self.assertIn(".autosave-banner", style_css)
 
     def test_prefetch_request_does_not_change_saved_interface_language(self):
         with self.client.session_transaction() as sess:

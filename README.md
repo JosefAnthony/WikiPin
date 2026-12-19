@@ -170,6 +170,17 @@ upload them safely when connectivity returns.
    IndexedDB. Records left in `syncing` are reset and retried on the next sync.
    **Remove from this device** deletes a local queue entry and its stored photos
    only; anything already published on Wikimedia is not deleted.
+10. While a contributor is filling in the contribution form (outside queued-draft
+    edit mode), WikiPin debounces changes and autosaves the in-progress form
+    state to the browser's `wikipin-offline` `meta` store: metadata, release
+    rights, coordinates, statements, selected Wikidata item and selected photos.
+    If the tab is killed or crashes before saving, reopening the page shows a
+    restore prompt with **Restore draft** and **Discard** actions. Restoring
+    rebuilds the fields and photo previews and re-runs duplicate checks; photos
+    are stored separately so typing does not rewrite photo blobs. The autosave
+    is cleared after a successful draft save or when discarded, and autosave
+    pauses while editing a queued contribution because that record is already
+    stored in the queue.
 
 Relevant endpoints: `POST /api/submissions` is idempotent for a given
 `client_id`; `GET /api/submissions/lookup?client_id=...` and
