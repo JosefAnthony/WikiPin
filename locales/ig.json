@@ -569,5 +569,22 @@
   "{published} of {total} contributions published": "{published} n'ime {total} onyinye e bipụtara",
   "{uploaded} of {total} photos on Commons": "{uploaded} n'ime {total} foto na Commons",
   "{value} of {target}": "{value} n'ime {target}",
-  "~{meters} m away": "ihe dịka {meters} m n'ebe dị anya"
+  "~{meters} m away": "ihe dịka {meters} m n'ebe dị anya",
+  "Activate": "Mee ka ọ rụọ ọrụ",
+  "All campaigns": "Mgbasa ozi niile",
+  "All statuses": "Ọnọdụ niile",
+  "Campaign activated.": "Emela ka mgbasa ozi rụọ ọrụ.",
+  "Campaign deactivated.": "Ekwụsịla mgbasa ozi.",
+  "Contribute to campaign": "Tinye aka na mgbasa ozi",
+  "Contributor leaderboard": "Ọkwa ndị nyere aka",
+  "Contributors ranked by published sites and uploaded photographs.": "Ahaziri ndị nyere aka site na ebe e bipụtara na foto e bulitere.",
+  "Copy invite link": "Detuo njikọ oku",
+  "Deactivate": "Kwụsị",
+  "Download PNG": "Budata PNG",
+  "Export GeoJSON": "Bupụ GeoJSON",
+  "Failed": "Dara",
+  "Filter by name or location...": "Nyochaa site na aha ma ọ bụ ebe...",
+  "No contributors recorded for this campaign yet.": "Enweghị ndị nyere aka e dekọrọ maka mgbasa ozi a ma.",
+  "Pending": "Na-eche",
+  "QR code": "Koodu QR"
 }

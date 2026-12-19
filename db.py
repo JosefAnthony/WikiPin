@@ -333,6 +333,24 @@ def delete_campaign(campaign_id):
         return cur.rowcount > 0
 
 
+def toggle_campaign_active(campaign_id):
+    """Toggle a campaign's active flag and return the new boolean, or None."""
+    with closing(get_connection()) as conn:
+        row = conn.execute(
+            "SELECT is_active FROM campaigns WHERE id = ?", (campaign_id,)
+        ).fetchone()
+        if not row:
+            return None
+        new_active = 0 if row["is_active"] else 1
+        conn.execute(
+            "UPDATE campaigns SET is_active = ?, updated_at = datetime('now') "
+            "WHERE id = ?",
+            (new_active, campaign_id),
+        )
+        conn.commit()
+        return bool(new_active)
+
+
 def create_submission(s, photos=None):
     photos = list(photos or [])
     if not photos and s.get("photo"):
@@ -637,8 +655,35 @@ def campaign_report(campaign_id):
         if item.get("combined_status") in ("FAILED", "PARTIAL_COMMONS")
     ][:10]
 
+    board = {}
+    for item in history:
+        uname = (item.get("username") or "").strip()
+        if not uname:
+            continue
+        row = board.setdefault(uname, {
+            "username": uname,
+            "contributions": 0,
+            "published": 0,
+            "photos_uploaded": 0,
+            "items_created": 0,
+            "items_enriched": 0,
+        })
+        row["contributions"] += 1
+        if _is_published_submission(item):
+            row["published"] += 1
+        row["photos_uploaded"] += item.get("uploaded_photo_count") or 0
+        if item.get("wikidata_status") == "CREATED" and item.get("qid"):
+            row["items_created"] += 1
+        elif item.get("wikidata_status") == "UPDATED" and item.get("qid"):
+            row["items_enriched"] += 1
+    contributor_leaderboard = sorted(
+        board.values(),
+        key=lambda r: (-r["published"], -r["photos_uploaded"], -r["contributions"], r["username"].lower()),
+    )
+
     return {
         "campaign": campaign,
+        "contributor_leaderboard": contributor_leaderboard,
         "totals": {
             "contributions": contributions,
             "contributors": aggregate["contributors"] or 0,

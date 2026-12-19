@@ -569,5 +569,22 @@
   "{published} of {total} contributions published": "{published} من {total} مساهمة منشورة",
   "{uploaded} of {total} photos on Commons": "{uploaded} من {total} صورة على كومنز",
   "{value} of {target}": "{value} من {target}",
-  "~{meters} m away": "على بُعد نحو {meters} م"
+  "~{meters} m away": "على بُعد نحو {meters} م",
+  "Activate": "تفعيل",
+  "All campaigns": "جميع الحملات",
+  "All statuses": "جميع الحالات",
+  "Campaign activated.": "تم تفعيل الحملة.",
+  "Campaign deactivated.": "تم إلغاء تفعيل الحملة.",
+  "Contribute to campaign": "المساهمة في الحملة",
+  "Contributor leaderboard": "لوحة متصدري المساهمين",
+  "Contributors ranked by published sites and uploaded photographs.": "تصنيف المساهمين حسب المواقع المنشورة والصور المرفوعة.",
+  "Copy invite link": "نسخ رابط الدعوة",
+  "Deactivate": "إلغاء التفعيل",
+  "Download PNG": "تنزيل PNG",
+  "Export GeoJSON": "تصدير GeoJSON",
+  "Failed": "فشل",
+  "Filter by name or location...": "تصفية حسب الاسم أو الموقع...",
+  "No contributors recorded for this campaign yet.": "لا يوجد مساهمون مسجلون لهذه الحملة بعد.",
+  "Pending": "قيد الانتظار",
+  "QR code": "رمز الاستجابة السريعة"
 }

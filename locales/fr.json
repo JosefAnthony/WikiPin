@@ -569,5 +569,22 @@
   "{published} of {total} contributions published": "{published} sur {total} contributions publiées",
   "{uploaded} of {total} photos on Commons": "{uploaded} sur {total} photos sur Commons",
   "{value} of {target}": "{value} sur {target}",
-  "~{meters} m away": "à environ {meters} m"
+  "~{meters} m away": "à environ {meters} m",
+  "Activate": "Activer",
+  "All campaigns": "Toutes les campagnes",
+  "All statuses": "Tous les statuts",
+  "Campaign activated.": "Campagne activée.",
+  "Campaign deactivated.": "Campagne désactivée.",
+  "Contribute to campaign": "Contribuer à la campagne",
+  "Contributor leaderboard": "Classement des contributeurs",
+  "Contributors ranked by published sites and uploaded photographs.": "Contributeurs classés par sites publiés et photographies téléversées.",
+  "Copy invite link": "Copier le lien d’invitation",
+  "Deactivate": "Désactiver",
+  "Download PNG": "Télécharger PNG",
+  "Export GeoJSON": "Exporter GeoJSON",
+  "Failed": "Échoué",
+  "Filter by name or location...": "Filtrer par nom ou lieu...",
+  "No contributors recorded for this campaign yet.": "Aucun contributeur enregistré pour cette campagne pour le moment.",
+  "Pending": "En attente",
+  "QR code": "Code QR"
 }

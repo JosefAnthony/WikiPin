@@ -569,5 +569,22 @@
   "{published} of {total} contributions published": "{published} daga cikin {total} gudummawa da aka wallafa",
   "{uploaded} of {total} photos on Commons": "{uploaded} daga cikin {total} hotuna a Commons",
   "{value} of {target}": "{value} daga cikin {target}",
-  "~{meters} m away": "nisan kusan mita {meters}"
+  "~{meters} m away": "nisan kusan mita {meters}",
+  "Activate": "Kunna",
+  "All campaigns": "Duk kamfe-kamfe",
+  "All statuses": "Duk matsayi",
+  "Campaign activated.": "An kunna kamfen.",
+  "Campaign deactivated.": "An kashe kamfen.",
+  "Contribute to campaign": "Ba da gudummawa ga kamfen",
+  "Contributor leaderboard": "Jerin masu ba da gudummawa",
+  "Contributors ranked by published sites and uploaded photographs.": "An jera masu ba da gudummawa bisa wuraren da aka wallafa da hotuna.",
+  "Copy invite link": "Kwafi hanyar gayyata",
+  "Deactivate": "Kashe",
+  "Download PNG": "Sauke PNG",
+  "Export GeoJSON": "Fitar da GeoJSON",
+  "Failed": "Ya gaza",
+  "Filter by name or location...": "Tace ta suna ko wuri...",
+  "No contributors recorded for this campaign yet.": "Ba a rubuta masu ba da gudummawa ga wannan kamfen ba tukuna.",
+  "Pending": "Ana jira",
+  "QR code": "Lambar QR"
 }

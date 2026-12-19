@@ -280,7 +280,7 @@
         <select id="campaignId" name="campaign_id" data-offline-campaigns>
           <option value="">{{ t('None') }}</option>
           {% for c in campaigns %}
-          <option value="{{ c.id }}" data-commons-category="{{ c.commons_category or '' }}" data-project-url="{{ c.project_url or '' }}">{{ c.name }}</option>
+          <option value="{{ c.id }}" data-commons-category="{{ c.commons_category or '' }}" data-project-url="{{ c.project_url or '' }}"{% if selected_campaign_id == c.id %} selected{% endif %}>{{ c.name }}</option>
           {% endfor %}
         </select>
         <span class="help" id="campaignHelp">{{ t('Choose a campaign for this contribution.') }}</span>
