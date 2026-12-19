@@ -94,6 +94,16 @@ class CampaignSetupEnhancementsTests(unittest.TestCase):
         self.assertIn("campaignQrDialog", camp_html)
         self.assertIn("copy-invite-btn", camp_html)
 
+    def test_clone_campaign_and_map_filter(self):
+        clone_html = self.client.get(f"/campaigns?clone={self.cid}").get_data(as_text=True)
+        self.assertIn("Lagos Heritage Walk (Copy)", clone_html)
+
+        map_match = self.client.get(f"/map?campaign={self.cid}").get_data(as_text=True)
+        self.assertIn("Tinubu Square", map_match)
+
+        map_other = self.client.get("/map?campaign=nonexistent-id").get_data(as_text=True)
+        self.assertNotIn("Tinubu Square", map_other)
+
 
 if __name__ == "__main__":
     unittest.main()

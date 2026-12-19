@@ -586,5 +586,7 @@
   "Filter by name or location...": "تصفية حسب الاسم أو الموقع...",
   "No contributors recorded for this campaign yet.": "لا يوجد مساهمون مسجلون لهذه الحملة بعد.",
   "Pending": "قيد الانتظار",
-  "QR code": "رمز الاستجابة السريعة"
+  "QR code": "رمز الاستجابة السريعة",
+  "Duplicate": "تكرار",
+  "View on map": "عرض على الخريطة"
 }

@@ -368,6 +368,26 @@ def _render_campaigns_page(campaign=None, form_data=None, errors=None):
 @app.get("/campaigns")
 @requires_admin
 def campaigns_page():
+    clone_id = request.args.get("clone", "").strip()
+    if clone_id:
+        source = db.get_campaign(clone_id)
+        if source:
+            form_data = {
+                "name": f"{source.get('name') or ''} (Copy)".strip(),
+                "description": source.get("description") or "",
+                "objectives": source.get("objectives") or "",
+                "organizer": source.get("organizer") or "",
+                "start_date": source.get("start_date") or "",
+                "end_date": source.get("end_date") or "",
+                "location": source.get("location") or "",
+                "commons_category": source.get("commons_category") or "",
+                "project_url": source.get("project_url") or "",
+                "target_photos": source.get("target_photos") or "",
+                "target_items": source.get("target_items") or "",
+                "target_contributors": source.get("target_contributors") or "",
+                "is_active": bool(source.get("is_active")),
+            }
+            return _render_campaigns_page(form_data=form_data)
     return _render_campaigns_page()
 
 
@@ -703,9 +723,16 @@ def service_worker():
 
 @app.route("/map")
 def map_page():
+    submissions = db.list_published_submissions()
+    campaign_filter = request.args.get("campaign", "").strip()
+    if campaign_filter:
+        submissions = [
+            s for s in submissions
+            if s.get("campaign_id") == campaign_filter or s.get("campaign") == campaign_filter
+        ]
     return render_template(
         "map.html",
-        submissions=db.list_published_submissions(),
+        submissions=submissions,
         session_username=(current_identity() or {}).get("username"),
     )
 

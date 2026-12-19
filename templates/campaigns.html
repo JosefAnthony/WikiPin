@@ -162,6 +162,7 @@
             <button type="button" class="button small secondary copy-invite-btn" data-invite-url="{{ url_for('home', campaign=c.id, _external=True) }}">{{ t('Copy invite link') }}</button>
             <button type="button" class="button small secondary qr-campaign-btn" data-campaign-name="{{ c.name }}" data-invite-url="{{ url_for('home', campaign=c.id, _external=True) }}">{{ t('QR code') }}</button>
             <a class="button small secondary" href="{{ url_for('edit_campaign_page', campaign_id=c.id) }}">{{ t('Edit') }}</a>
+            <a class="button small secondary" href="{{ url_for('campaigns_page', clone=c.id) }}">{{ t('Duplicate') }}</a>
             <form method="post" action="{{ url_for('toggle_campaign_view', campaign_id=c.id) }}">
               <button class="button small secondary" type="submit">{{ t('Deactivate') if c.is_active else t('Activate') }}</button>
             </form>

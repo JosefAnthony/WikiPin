@@ -586,5 +586,7 @@
   "Filter by name or location...": "Filtrer par nom ou lieu...",
   "No contributors recorded for this campaign yet.": "Aucun contributeur enregistré pour cette campagne pour le moment.",
   "Pending": "En attente",
-  "QR code": "Code QR"
+  "QR code": "Code QR",
+  "Duplicate": "Dupliquer",
+  "View on map": "Voir sur la carte"
 }
