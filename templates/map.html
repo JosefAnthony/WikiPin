@@ -1,68 +1,187 @@
-<!doctype html>
-<html lang="en">
+﻿<!doctype html>
+<html lang="{{ ui_lang }}"{% if ui_rtl %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Contribution Map</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <title>{{ t('Map - WikiPin') }}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <style>
-    #map { height: 70vh; border-radius: 14px; }
-    .leaflet-popup-content img { max-width: 100%; border-radius: 8px; }
-  </style>
 </head>
 <body>
-<header class="hero">
-  <div class="wrap">
-    <div class="topbar">
-      <div class="brand">Wikimedia Contribution Assistant</div>
-      <nav class="nav">
-        <a class="navlink" href="{{ url_for('home') }}">Submit</a>
-        <a class="navlink" href="{{ url_for('map_page') }}">Map</a>
-      </nav>
-    </div>
-    <h1>Contribution map</h1>
-    <p>Explore the places and subjects documented through this tool.</p>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="{{ url_for('home') }}" aria-label="{{ t('WikiPin home') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/>
+          <circle cx="12" cy="10" r="2.4" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-name">WikiPin</span>
+    </a>
+    <nav class="nav" aria-label="{{ t('Main navigation') }}">
+      <a class="navlink" href="{{ url_for('home') }}">{{ t('Contribute') }}</a>
+      <a class="navlink active" href="{{ url_for('map_page') }}">{{ t('Map') }}</a>
+      {% if current_is_admin %}<a class="navlink" href="{{ url_for('campaigns_page') }}">{{ t('Campaigns') }}</a>{% endif %}
+      <form class="language-switcher" action="{{ language_url }}" method="get">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+        <label class="visually-hidden" for="uiLanguage">{{ t('Language') }}</label>
+        <select id="uiLanguage" name="lang" aria-label="{{ t('Language') }}" onchange="this.form.submit()">
+          {% for lang in ui_languages %}
+          <option value="{{ lang.code }}"{% if lang.code == ui_lang %} selected{% endif %}>{{ lang.native }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button class="button small secondary" type="submit">{{ t('Switch language') }}</button></noscript>
+      </form>
+      <div id="authArea" class="auth-area">
+        {% if session_username %}
+          <span class="auth-user">{{ session_username }}</span>
+          <a class="navlink navlink-muted" href="{{ url_for('logout') }}">{{ t('Sign out') }}</a>
+        {% else %}
+          <a class="navlink navlink-button" href="{{ url_for('login') }}">{{ t('Sign in with Wikimedia') }}</a>
+        {% endif %}
+      </div>
+    </nav>
   </div>
 </header>
 
-<main class="wrap">
-  <section class="card">
-    <div id="map"></div>
-  </section>
+<main class="wrap page-main">
+  <div class="page-title">
+    <p class="eyebrow">{{ t('Public contributions') }}</p>
+    <h1>{{ t('Published places') }}</h1>
+    <p class="page-lead">{{ t('Photos and places published to Wikimedia Commons and connected to Wikidata.') }}</p>
+  </div>
+
+  <div class="map-layout">
+    <section class="card map-panel">
+      <div class="map-panel-head">
+        <h2>{{ t('Map') }}</h2>
+        <span class="readiness-count" id="mapCount">{{ t('0 places') }}</span>
+      </div>
+      <div id="map" class="map-canvas" role="region" aria-label="{{ t('Map of published contributions') }}"></div>
+    </section>
+
+    <aside class="card map-list-panel" aria-label="{{ t('Published places') }}">
+      <label class="map-search-label" for="mapSearch">
+        <span class="visually-hidden">{{ t('Filter places') }}</span>
+        <input id="mapSearch" type="search" placeholder="{{ t('Filter by name or type') }}">
+      </label>
+      <div id="placeList" class="place-list"></div>
+      <div id="mapEmpty" class="empty-state" style="display:none;">
+        <p><strong>{{ t('No published places yet.') }}</strong></p>
+        <p class="muted">{{ t('When a contribution is published, it will appear here.') }}</p>
+        <p><a class="button small secondary" href="{{ url_for('home') }}#submit">{{ t('Add a place') }}</a></p>
+      </div>
+    </aside>
+  </div>
 </main>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
-  const map = L.map('map').setView([20, 0], 2);
+  window.TM_I18N = {{ js_i18n|tojson }};
+</script>
+<script src="{{ url_for('static', filename='i18n.js') }}"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+  const submissions = {{ submissions|tojson }};
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+  }[c]));
+
+  const map = L.map('map', { scrollWheelZoom: true }).setView([20, 0], 2);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors'
   }).addTo(map);
 
-  const submissions = {{ submissions|tojson }};
-  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;'
-  }[c]));
-  const markers = [];
-  submissions.forEach(function (s) {
-    const marker = L.marker([s.latitude, s.longitude]).addTo(map);
+  const places = [];
+  submissions.forEach((s) => {
+    if (typeof s.latitude !== 'number' || typeof s.longitude !== 'number') return;
     const media = s.photo
-       ? '<img src="/uploads/' + encodeURIComponent(s.photo) + '" alt="' + escapeHtml(s.site_name) + '">'
-       : '';
-    const qid = s.qid ? ' · <a href="https://www.wikidata.org/wiki/' + encodeURIComponent(s.qid) + '" target="_blank" rel="noopener">' + escapeHtml(s.qid) + '</a>' : '';
-    const file = s.commons_file ? ' · <a href="https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(s.commons_file) + '" target="_blank" rel="noopener">Commons</a>' : '';
-    marker.bindPopup(
-       '<strong>' + escapeHtml(s.site_name) + '</strong><br>' +
-       (s.description ? escapeHtml(s.description) + '<br>' : '') +
-       media + '<br><small>' + escapeHtml(s.site_type) + qid + file + '</small>'
-    );
-    markers.push(marker);
+      ? `<img src="/uploads/${encodeURIComponent(s.photo)}" alt="${escapeHtml(s.site_name)}" loading="lazy">`
+      : '';
+    const qid = s.qid
+      ? `<a href="https://www.wikidata.org/wiki/${encodeURIComponent(s.qid)}" target="_blank" rel="noopener">${escapeHtml(t('Wikidata'))} (${escapeHtml(s.qid)})</a>`
+      : '';
+    const commons = s.commons_file
+      ? `<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(s.commons_file)}" target="_blank" rel="noopener">${escapeHtml(t('Commons file'))}</a>`
+      : '';
+    const marker = L.marker([s.latitude, s.longitude]);
+    marker.bindPopup(`
+      <div class="map-popup">
+        <strong>${escapeHtml(s.site_name)}</strong>
+        <div class="popup-meta">${escapeHtml(s.site_type || t('place'))}</div>
+        ${s.description ? `<div class="popup-desc">${escapeHtml(s.description)}</div>` : ''}
+        ${media}
+        <div class="popup-links popup-meta">${qid}${qid && commons ? ' · ' : ''}${commons}</div>
+      </div>
+    `);
+    places.push({ ...s, marker });
   });
 
-  if (markers.length) L.featureGroup(markers).getBounds() && map.fitBounds(L.featureGroup(markers).getBounds(), {padding: [40, 40]});
+  const placeList = document.getElementById('placeList');
+  const mapEmpty = document.getElementById('mapEmpty');
+  const mapCount = document.getElementById('mapCount');
+  const mapSearch = document.getElementById('mapSearch');
+
+  function renderPlaces() {
+    const query = (mapSearch.value || '').trim().toLowerCase();
+    const filtered = places.filter((p) => {
+      if (!query) return true;
+      return [p.site_name, p.site_type, p.description]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(query));
+    });
+
+    placeList.innerHTML = '';
+    places.forEach((p) => { if (map.hasLayer(p.marker)) map.removeLayer(p.marker); });
+    filtered.forEach((p) => p.marker.addTo(map));
+
+    mapCount.textContent = places.length === 1 ? t('1 place') : t('{count} places', { count: places.length });
+    mapEmpty.style.display = places.length ? 'none' : 'block';
+    if (!places.length) {
+      map.setView([20, 0], 2);
+      mapSearch.disabled = true;
+      return;
+    }
+    mapSearch.disabled = false;
+
+    if (!filtered.length) {
+      placeList.innerHTML = `<p class="muted small-note">${escapeHtml(t('No published places match your filter.'))}</p>`;
+      return;
+    }
+
+    filtered.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'place-item';
+      const thumb = p.photo
+        ? `<img src="/uploads/${encodeURIComponent(p.photo)}" alt="" loading="lazy">`
+        : '<span class="place-thumb-placeholder" aria-hidden="true">??</span>';
+      btn.innerHTML = `
+        ${thumb}
+        <span class="place-item-body">
+          <strong>${escapeHtml(p.site_name)}</strong>
+          <small>${escapeHtml(p.site_type || t('place'))} · ${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}</small>
+        </span>
+      `;
+      btn.addEventListener('click', () => {
+        map.setView(p.marker.getLatLng(), Math.max(map.getZoom(), 16));
+        p.marker.openPopup();
+        placeList.querySelectorAll('.place-item').forEach((x) => x.classList.remove('active'));
+        btn.classList.add('active');
+      });
+      placeList.appendChild(btn);
+    });
+
+    if (filtered.length === 1) {
+      map.setView(filtered[0].marker.getLatLng(), 14);
+    } else {
+      map.fitBounds(L.featureGroup(filtered.map((p) => p.marker)).getBounds().pad(0.2));
+    }
+  }
+
+  mapSearch.addEventListener('input', renderPlaces);
+  renderPlaces();
 </script>
 </body>
 </html>

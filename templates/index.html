@@ -1,198 +1,462 @@
-<!doctype html>
-<html lang="en">
+﻿<!doctype html>
+<html lang="{{ ui_lang }}"{% if ui_rtl %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Wikimedia Contribution Assistant</title>
+  <title>{{ t('WikiPin — Add a place photo to Wikimedia') }}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+  <meta name="theme-color" content="#1d5f8a">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<header class="hero">
-  <div class="wrap">
-    <div class="topbar">
-      <div class="brand">Wikimedia Contribution Assistant</div>
-      <nav class="nav">
-        <a class="navlink" href="{{ url_for('home') }}">Submit</a>
-        <a class="navlink" href="{{ url_for('map_page') }}">Map</a>
-        <div id="authArea"></div>
-      </nav>
-    </div>
-    <h1>Improve open knowledge</h1>
-    <p>Add a photo and structured information to Wikimedia Commons and Wikidata in one guided contribution.</p>
-    <a class="button light" href="#submit">Start contributing</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="{{ url_for('home') }}" aria-label="{{ t('WikiPin home') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/>
+          <circle cx="12" cy="10" r="2.4" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-name">WikiPin</span>
+    </a>
+    <nav class="nav" aria-label="{{ t('Main navigation') }}">
+      <a class="navlink active" href="{{ url_for('home') }}">{{ t('Contribute') }}</a>
+      <a class="navlink" href="{{ url_for('map_page') }}">{{ t('Map') }}</a>
+      {% if current_is_admin %}<a class="navlink" href="{{ url_for('campaigns_page') }}">{{ t('Campaigns') }}</a>{% endif %}
+      <form class="language-switcher" action="{{ language_url }}" method="get">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+        <label class="visually-hidden" for="uiLanguage">{{ t('Language') }}</label>
+        <select id="uiLanguage" name="lang" aria-label="{{ t('Language') }}" data-language-switcher>
+          {% for lang in ui_languages %}
+          <option value="{{ lang.code }}"{% if lang.code == ui_lang %} selected{% endif %}>{{ lang.native }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button class="button small secondary" type="submit">{{ t('Switch language') }}</button></noscript>
+      </form>
+      <div id="authArea" class="auth-area">
+        {% if session_username %}
+          <span class="auth-user">{{ session_username }}</span>
+          <a class="navlink navlink-muted" href="{{ url_for('logout') }}">{{ t('Sign out') }}</a>
+        {% else %}
+          <a class="navlink navlink-button" href="{{ url_for('login') }}">{{ t('Sign in with Wikimedia') }}</a>
+        {% endif %}
+      </div>
+    </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap page-main">
+  <div class="page-title">
+    <p class="eyebrow">{{ t('Wikimedia Commons + Wikidata') }}</p>
+    <h1>{{ t('Add a place photo') }}</h1>
+    <p class="page-lead">{{ t('Upload a photo you took yourself and connect it to Wikimedia Commons and Wikidata.') }}</p>
+  </div>
+
   {% with messages = get_flashed_messages() %}
     {% if messages %}
-    <div class="flash">
+    <div class="flash" role="status" aria-live="polite">
       {% for m in messages %}<p>{{ m }}</p>{% endfor %}
     </div>
     {% endif %}
   {% endwith %}
 
-  <section class="steps">
-    <div><b>1</b><span>Sign in with Wikimedia</span></div>
-    <div><b>2</b><span>Take or upload a photo</span></div>
-    <div><b>3</b><span>Find the Wikidata item</span></div>
-    <div><b>4</b><span>Publish to Commons + Wikidata</span></div>
+  <section class="card offline-panel" id="offlinePanel" aria-labelledby="offlinePanelTitle">
+    <div class="offline-topline">
+      <div class="offline-status-wrap">
+        <span class="offline-panel-title" id="offlinePanelTitle">{{ t('Offline queue') }}</span>
+        <span id="offlineIndicator" class="offline-indicator" role="status" aria-live="polite">
+          <span class="offline-dot" aria-hidden="true"></span>
+          <span id="offlineIndicatorText">{{ t('Checking connection...') }}</span>
+        </span>
+        <span id="pendingUploadSummary" class="pending-summary">{{ t('No pending uploads') }}</span>
+      </div>
+      <div class="offline-actions">
+        <button type="button" id="syncNowBtn" class="button small primary" disabled>{{ t('Sync now') }}</button>
+      </div>
+    </div>
+    <p id="offlineHelp" class="muted small-note">{{ t('Offline mode keeps your photos, metadata and campaign choice on this device until connectivity returns.') }}</p>
+    <div id="offlineQueueList" class="offline-queue-list" aria-live="polite"></div>
+    <p id="offlineQueueEmpty" class="muted small-note">{{ t('No photographs are waiting to upload.') }}</p>
   </section>
 
-  <section id="submit" class="card">
-  <h2>Submit a place or subject</h2>
-    <p class="muted">Both Commons image publishing and Wikidata updates run under your own Wikimedia account.</p>
+  <section id="submit" class="card form-card">
+    <div class="stepper" aria-label="{{ t('Contribution progress') }}">
+      <div class="step-card" data-step="1"><b>1</b><span>{{ t('Photo & release rights') }}</span></div>
+      <div class="step-card" data-step="2"><b>2</b><span>{{ t('Place & location') }}</span></div>
+    </div>
 
-    <form id="submissionForm" enctype="multipart/form-data">
-      <label>Wikimedia username
-        <input id="usernameField" name="username" placeholder="Your Wikimedia username" readonly>
-        <span>You must be signed in to submit and publish.</span>
-      </label>
-
-      <label>Photo
-        <input id="photo" name="photo" type="file" accept="image/*" required>
-        <span>Choose from your gallery or take a new photo.</span>
-      </label>
-      <div id="preview" class="preview"></div>
-
-      <label>License
-        <select name="license">
-          {% for license_name in config_allowed_licenses %}
-          <option value="{{ license_name }}"{% if license_name == default_license %} selected{% endif %}>{{ license_name }}</option>
-          {% endfor %}
-        </select>
-        <span>Choose how others may reuse your photograph.</span>
-      </label>
-      <label class="check-label">
-        <input type="checkbox" name="own_work" value="1" required>
-        I took this photo and agree to publish it under the selected free license.
-      </label>
-
-      <label>Subject name
-        <input name="site_name" required placeholder="e.g. Tinubu Square">
-      </label>
-
-      <label>Subject type
-        <select name="site_type">
-          <option value="place">Place</option>
-          <option value="building">Building</option>
-          <option value="historical site">Historical site</option>
-          <option value="cultural site">Cultural site</option>
-          <option value="museum">Museum</option>
-          <option value="monument">Monument</option>
-          <option value="natural feature">Natural feature</option>
-          <option value="other">Other</option>
-        </select>
-      </label>
-
-      <div class="location-head">
-        <h3>Location</h3>
-        <button type="button" id="locationBtn" class="button">📍 Get current location</button>
-      </div>
-
-      <div class="grid">
-        <label>Latitude
-          <input id="latitude" name="latitude" type="number" step="any" required>
-        </label>
-        <label>Longitude
-          <input id="longitude" name="longitude" type="number" step="any" required>
-        </label>
-      </div>
-      <p id="locationMessage" class="muted"></p>
-
-      <label>Existing Wikidata item <span>optional — the tool will help avoid duplicate items</span>
-        <div class="search-row">
-          <input id="wdSearch" placeholder="Search e.g. Tinubu Square">
-          <button type="button" id="searchBtn" class="button">Search</button>
+    <form id="submissionForm" enctype="multipart/form-data" novalidate>
+      <div class="form-section">
+        <div class="section-head">
+          <span class="section-num">1</span>
+          <div>
+            <h2>{{ t('Photo & release rights') }}</h2>
+            <p class="muted">{{ t('Add your photos. We’ll read GPS location from them if available; release rights are set to the recommended defaults.') }}</p>
+          </div>
         </div>
-      </label>
-      <div id="wdResults"></div>
+
+        <input class="visually-hidden" id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required>
+        <label class="dropzone" id="photoDropzone" for="photo">
+          <span class="dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 16.5V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10.5"/>
+              <path d="M4 16.5 8.2 12l3.3 3.5 2.2-2.3L20 19"/>
+              <circle cx="9" cy="8.5" r="1.4" fill="currentColor" stroke="none"/>
+            </svg>
+          </span>
+          <span class="dropzone-title">{{ t('Add photos') }}</span>
+          <span class="dropzone-sub" id="photoFileName">{{ t('JPG, PNG or WEBP · up to 10 photos · 20 MB each') }}</span>
+        </label>
+
+        <div id="preview" class="photo-list" aria-live="polite" hidden></div>
+
+        <details id="rightsDetails" class="simple-details rights-details">
+          <summary>
+            <span>{{ t('Release rights') }}: <span id="rightsSummary">{{ t('I created this work myself · {license}', license=default_license) }}</span></span>
+            <span class="summary-action">{{ t('Change') }}</span>
+          </summary>
+          <div class="details-body">
+            <div class="choice-group">
+              <p class="choice-question">{{ t('Who created this work?') }} <span class="req">{{ t('required') }}</span></p>
+              <p class="muted small-note">{{ t('All media uploaded to Wikimedia Commons are free for anyone to use and share anywhere on the internet or off it. To ensure the work your upload is copyright-free, please provide the following information.') }}</p>
+
+              <label class="choice-card">
+                <input type="radio" name="work_origin" value="own" checked required>
+                <span><strong>{{ t('This work was created by me and anyone is free to use it.') }}</strong></span>
+              </label>
+              <label class="choice-card">
+                <input type="radio" name="work_origin" value="other">
+                <span><strong>{{ t('This work was created by someone else and it is free to share.') }}</strong></span>
+              </label>
+
+              <div id="authorshipFields" class="choice-subgroup">
+                <p class="choice-question">{{ t('Is this entirely your own work?') }} <span class="req">{{ t('required') }}</span></p>
+                <label class="choice-card">
+                  <input type="radio" name="authorship" value="self" checked>
+                  <span><strong>{{ t('This work is entirely created by me') }}</strong></span>
+                </label>
+                <label class="choice-card">
+                  <input type="radio" name="authorship" value="contains_others">
+                  <span><strong>{{ t('This work contains the work of others') }}</strong></span>
+                </label>
+                <label class="choice-card">
+                  <input type="radio" name="authorship" value="ai">
+                  <span><strong>{{ t('I generated this work using an artificial intelligence tool') }}</strong> <a href="https://commons.wikimedia.org/wiki/Commons:AI-generated_media" target="_blank" rel="noopener">{{ t('(view guidelines)') }}</a></span>
+                </label>
+                <div id="aiWarning" class="notice" hidden>{{ t('AI-generated works are not accepted on Wikimedia Commons. Please choose a different photo or authorship.') }}</div>
+              </div>
+
+              <div id="otherSourceFields" class="choice-subgroup" hidden>
+                <p class="choice-question">{{ t('Tell us about the original work') }} <span class="req">{{ t('required') }}</span></p>
+                <div class="grid">
+                  <label for="sourceAuthor">{{ t('Author or creator') }}
+                    <input id="sourceAuthor" name="source_author" maxlength="200" placeholder="{{ t('Who created the work?') }}">
+                  </label>
+                  <label for="sourceUrl">{{ t('Source link') }}
+                    <input id="sourceUrl" name="source_url" type="url" maxlength="500" placeholder="https://...">
+                  </label>
+                </div>
+                <p class="muted small-note">{{ t('The work must already be free to share; Commons reviewers will check the source and license.') }}</p>
+              </div>
+
+              <div class="choice-subgroup">
+                <p class="choice-question">{{ t('What license do you want to publish this work under?') }} <span class="req">{{ t('required') }}</span></p>
+                <p class="muted small-note">{{ t('All media on Commons should be published under a free license.') }}</p>
+                {% for opt in license_options %}
+                <label class="choice-card">
+                  <input type="radio" name="license" value="{{ opt.key }}"{% if opt.key == default_license %} checked{% endif %} required>
+                  <span>
+                    <strong>{{ t(opt.label) }}</strong>
+                    <small>({{ t(opt.help) }})</small>
+                  </span>
+                </label>
+                {% endfor %}
+                <label class="choice-card">
+                  <input type="radio" name="license" value="other">
+                  <span><strong>{{ t('Enter a different license') }}</strong></span>
+                </label>
+                <div id="customLicenseWrap" class="custom-license" hidden>
+                  <label for="licenseOther">{{ t('License template') }}
+                    <input id="licenseOther" name="license_other" maxlength="200" placeholder="{{ t('e.g.') }} &#123;&#123;cc-by-sa-3.0&#125;&#125;">
+                    <span class="help">{{ t('Enter a Wikimedia Commons license template, e.g. {{cc-by-sa-3.0}} or {{cc-by-4.0}}.') }}</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <div class="field">
+          <label for="commonsCategory">{{ t('Commons category') }} <span class="optional">{{ t('(optional)') }}</span></label>
+          <div class="typeahead" id="commonsCategoryTypeahead" data-commons-category>
+            <input id="commonsCategory" name="commons_category" maxlength="255" placeholder="{{ t('Search Wikimedia Commons categories...') }}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="commonsCategorySuggestions" aria-haspopup="listbox">
+            <div id="commonsCategorySuggestions" class="typeahead-menu" role="listbox" hidden></div>
+          </div>
+          <span class="help">{{ t('Optional category applied to uploaded files, pulled from Wikimedia Commons.') }}</span>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="section-head">
+          <span class="section-num">2</span>
+          <div>
+            <h2>{{ t('Place & location') }}</h2>
+            <p class="muted">{{ t('Tell us what the photo shows and where it was taken.') }}</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="siteName">{{ t('Name of place or subject') }} <span class="req">{{ t('required') }}</span></label>
+          <div class="typeahead" id="siteNameTypeahead">
+            <input id="siteName" name="site_name" required maxlength="200" placeholder="{{ t('Start typing a place name...') }}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="siteNameSuggestions" aria-haspopup="listbox">
+            <div id="siteNameSuggestions" class="typeahead-menu" role="listbox" hidden></div>
+          </div>
+          <span class="help" id="siteNameHelp">{{ t('Start typing to see matching Wikidata items. Pick one to fill in details, or allow creating a new item if there is no match.') }}</span>
+        </div>
+
+        <div class="field">
+          <label for="description">{{ t('Description') }} <span class="optional">{{ t('(optional)') }}</span></label>
+          <textarea id="description" name="description" rows="3" maxlength="1000" placeholder="{{ t('Brief description of the place') }}"></textarea>
+          <span class="help">{{ t('Used as the Wikidata description and shown on the Commons file page.') }}</span>
+        </div>
+
+        <div class="location-toolbar">
+          <div class="location-actions">
+            <button type="button" id="locationBtn" class="button small secondary">{{ t('Use my location') }}</button>
+            <button type="button" id="photoLocationBtn" class="button small secondary" disabled>{{ t('Use photo GPS') }}</button>
+            <button type="button" id="clearLocationBtn" class="button small ghost">{{ t('Clear') }}</button>
+          </div>
+          <span id="locationStatus" class="status-pill muted-pill">{{ t('No coordinates yet') }}</span>
+        </div>
+        <p id="locationMessage" class="muted small-note" aria-live="polite">{{ t('Tip: a photo with GPS metadata can fill this automatically.') }}</p>
+
+        <details class="simple-details" id="mapDetails">
+          <summary>
+            <span>{{ t('Set location manually or adjust on a map') }}</span>
+            <span class="summary-action">{{ t('Optional') }}</span>
+          </summary>
+          <div class="details-body">
+            <div class="grid">
+              <label for="latitude">{{ t('Latitude') }} <span class="req">{{ t('required') }}</span>
+                <input id="latitude" name="latitude" type="number" step="any" min="-90" max="90" required placeholder="{{ t('e.g. 6.45407') }}">
+              </label>
+              <label for="longitude">{{ t('Longitude') }} <span class="req">{{ t('required') }}</span>
+                <input id="longitude" name="longitude" type="number" step="any" min="-180" max="180" required placeholder="{{ t('e.g. 3.39467') }}">
+              </label>
+            </div>
+            <div class="map-picker">
+              <div id="coordMap" class="coord-map" aria-label="{{ t('Location map picker') }}"></div>
+            </div>
+            <p class="muted small-note">{{ t('Click the map or drag the pin to adjust coordinates.') }}</p>
+          </div>
+        </details>
+
+        <div class="statements-block" id="statementsBlock">
+          <div class="statements-head">
+            <div>
+              <h3>{{ t('Wikidata statements') }} <span class="optional">{{ t('(optional)') }}</span></h3>
+              <p class="muted small-note">{{ t('Add facts like population, heritage status or official website. Search properties and values live from Wikidata.') }}</p>
+            </div>
+            <button type="button" id="addStatementBtn" class="button small secondary">{{ t('+ Add statement') }}</button>
+          </div>
+          <p id="statementSourceNote" class="muted small-note" hidden></p>
+          <div id="statementList" class="statement-list" aria-live="polite"></div>
+          <p id="statementEmpty" class="muted small-note">{{ t('No extra statements yet. Select an existing Wikidata item to load its statements.') }}</p>
+          <div class="statement-actions">
+            <button type="button" id="addStatementBtnBottom" class="button small secondary">{{ t('+ Add statement') }}</button>
+          </div>
+          <input type="hidden" id="statementsInput" name="statements" value="[]">
+        </div>
+      </div>
+
       <input type="hidden" id="qid" name="qid">
       <input type="hidden" id="qidConfirmed" name="qid_confirmed" value="0">
-      <label class="check-label" id="newItemChoice">
-        <input type="checkbox" name="new_item_confirmed" value="1">
-        I checked for an existing item and allow a new Wikidata item if no match is selected.
-      </label>
+      <input type="checkbox" id="newItemConfirmed" name="new_item_confirmed" value="1" hidden>
 
-      <label>Description <span>optional</span>
-        <textarea name="description" rows="4" placeholder="Brief description of the site"></textarea>
-      </label>
+      <div class="field campaign-field" id="campaignField">
+        <label for="campaignId">{{ t('Campaign') }} <span class="optional">{{ t('(optional)') }}</span></label>
+        <select id="campaignId" name="campaign_id" data-offline-campaigns>
+          <option value="">{{ t('None') }}</option>
+          {% for c in campaigns %}
+          <option value="{{ c.id }}" data-commons-category="{{ c.commons_category or '' }}" data-project-url="{{ c.project_url or '' }}">{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        <span class="help" id="campaignHelp">{{ t('Choose a campaign for this contribution.') }}</span>
+      </div>
 
       {% if campaign %}
-      <div class="instance-box">
-        <strong>Project</strong>
-        <p>This contribution is part of <b>{{ campaign }}</b>.</p>
+      <div class="campaign-note">
+        <strong>{{ t('Project') }}</strong>
+        <p>{{ t('This contribution is part of') }} <b>{{ campaign }}</b>.</p>
       </div>
       {% endif %}
 
-      <button class="button primary" type="submit">Save contribution</button>
-      <div id="message"></div>
-      <div id="publishArea"></div>
+      <div class="form-actions">
+        <button class="button primary" type="submit" id="saveBtn">{{ t('Save draft') }}</button>
+        <p class="muted small-note">{{ t('You will review it below before publishing.') }}</p>
+      </div>
+      <p id="message" class="form-message" aria-live="polite"></p>
     </form>
   </section>
 
   {% macro saved_item(s) %}
-  <article class="saved-item" data-sid="{{ s.id }}">
-    {% if s.photo %}<img src="{{ url_for('uploaded_file', filename=s.photo) }}" alt="{{ s.site_name }}">{% endif %}
+  {% set combined = s.combined_status or 'SAVED' %}
+  {% set needs_retry = combined in ['PARTIAL_COMMONS', 'FAILED'] %}
+  {% set photo_count = s.photos|length if s.photos else (1 if s.photo else 0) %}
+  {% set has_any_commons = s.commons_file or (s.photos and s.photos|selectattr('commons_file')|list|length > 0) %}
+  <article class="saved-item draft-card" data-sid="{{ s.id }}" data-status="{{ combined }}" data-name="{{ s.site_name }}" data-qid="{{ s.qid or '' }}" data-commons="{{ s.commons_file or '' }}" data-photos="{{ photo_count }}" data-lat="{{ '%.6f'|format(s.latitude) }}" data-lon="{{ '%.6f'|format(s.longitude) }}" data-license="{{ s.license or '' }}" data-statements="{{ (s.statements or [])|tojson|forceescape }}">
+    <div class="draft-thumb">
+      {% if s.photo %}
+        <img src="{{ url_for('uploaded_file', filename=s.photo) }}" alt="{{ s.site_name }}" loading="lazy">
+      {% else %}
+        <span class="muted small-note">{{ t('No photo') }}</span>
+      {% endif %}
+    </div>
     <div class="submission-body">
-      <div class="saved-head">
-        <span class="saved-title">{{ s.site_name }}</span>
-        <span class="badge">{{ s.site_type }}</span>
-        <span class="saved-status">{{ status_labels.get(s.combined_status) or s.combined_status or "Saved" }}</span>
-      </div>
-      <div class="saved-detail">
-        {% if s.description %}<p>{{ s.description }}</p>{% endif %}
-        <small>📍 {{ "%.6f"|format(s.latitude) }}, {{ "%.6f"|format(s.longitude) }}
-          {% if s.qid %} · Wikidata: <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% endif %}
-          {% if s.commons_file %} · Commons: <a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">{{ s.commons_file }}</a>{% endif %}
-        </small>
-        <div class="status-row">
-          <span>Commons: {{ s.commons_status }}</span>
-          <span>Wikidata: {{ s.wikidata_status }}</span>
-          <span>Status: {{ s.combined_status }}</span>
+      <div class="draft-head">
+        <div class="draft-title-wrap">
+          <strong class="saved-title">{{ s.site_name }}</strong>
+          <span class="badge">{{ s.site_type }}</span>
         </div>
-        {% if s.publish_error %}<p class="saved-error">{{ s.publish_error }}</p>{% endif %}
-        <div class="submission-actions">
-          <button class="button publish-btn" data-sid="{{ s.id }}">Publish to Commons + Wikidata</button>
-          {% if not s.commons_file and s.combined_status not in ['PUBLISHED', 'PARTIAL_COMMONS'] %}
-          <button class="button cancel-btn" data-sid="{{ s.id }}">Cancel</button>
+        <span class="status-chip {% if needs_retry %}status-warn{% else %}status-neutral{% endif %}">{{ t('Needs retry') if needs_retry else t('Draft') }}</span>
+      </div>
+      {% if s.description %}<p class="saved-desc">{{ s.description }}</p>{% endif %}
+      {% if s.statements %}
+      <ul class="saved-statements">
+        {% for st in s.statements %}
+        <li>
+          <span class="statement-pill">{{ st.property_label or st.property }} <small>{{ st.property }}</small></span>
+          {% if st.removed %}
+          <em>{{ t('Remove statement') }}</em>
+          {% else %}
+          {{ st.value_label or st.value }}{% if st.value_label and st.value != st.value_label and not st.readonly %} <small class="muted">({{ st.value }})</small>{% endif %}
           {% endif %}
-        </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p class="saved-meta">
+        <span>📍 {{ "%.6f"|format(s.latitude) }}, {{ "%.6f"|format(s.longitude) }}</span>
+        {% if photo_count > 1 %}<span>· {{ t('{count} photos', count=photo_count) }}</span>{% endif %}
+        {% if s.license %}<span>· {{ s.license }}</span>{% endif %}
+        {% if s.qid %}<span>· <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a></span>{% endif %}
+        {% if s.commons_file %}<span>· <a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">{{ t('Commons file') }}</a></span>{% endif %}
+        {% if s.commons_category %}<span>{{ t('Commons category') }}: {{ s.commons_category }}</span>{% endif %}
+      </p>
+      {% if s.publish_error %}<p class="saved-error">{{ s.publish_error }}</p>{% endif %}
+      {% if combined == 'PARTIAL_COMMONS' %}<p class="saved-note">{{ t('Commons succeeded. Retry to finish Wikidata.') }}</p>{% endif %}
+      <div class="submission-actions">
+        <button type="button" class="button secondary preview-btn" data-sid="{{ s.id }}">{{ t('Show Preview') }}</button>
+        <button type="button" class="button primary publish-btn" data-sid="{{ s.id }}" data-status="{{ combined }}" data-name="{{ s.site_name|e }}" data-qid="{{ s.qid or '' }}" data-photos="{{ photo_count }}" data-lat="{{ '%.6f'|format(s.latitude) }}" data-lon="{{ '%.6f'|format(s.longitude) }}" data-license="{{ s.license or '' }}">{{ t('Publish changes') }}</button>
+        {% if not has_any_commons and combined not in ['PUBLISHED', 'PARTIAL_COMMONS'] %}
+        <button type="button" class="button secondary cancel-btn" data-sid="{{ s.id }}" data-name="{{ s.site_name|e }}">{{ t('Remove') }}</button>
+        {% endif %}
       </div>
+      <template class="draft-preview-template">
+        <div class="preview-draft">
+          {% if s.photos %}
+          <div class="preview-photos">
+            {% for p in s.photos %}
+            <figure>
+              <img src="{{ url_for('uploaded_file', filename=p.photo) }}" alt="{{ t('{name} photo {n}', name=s.site_name, n=loop.index) }}" loading="lazy">
+              {% if s.photos|length > 1 %}<figcaption>{{ t('Photo {n}', n=loop.index) }}</figcaption>{% endif %}
+            </figure>
+            {% endfor %}
+          </div>
+          {% endif %}
+          <dl class="preview-facts">
+            <div><dt>{{ t('Place or subject') }}</dt><dd>{{ s.site_name }}</dd></div>
+            <div><dt>{{ t('Type') }}</dt><dd>{{ s.site_type or t('place') }}</dd></div>
+            {% if s.description %}<div><dt>{{ t('Description') }}</dt><dd>{{ s.description }}</dd></div>{% endif %}
+            {% if s.commons_category %}<div><dt>{{ t('Commons category') }}</dt><dd>{{ s.commons_category }}</dd></div>{% endif %}
+            <div><dt>{{ t('Coordinates') }}</dt><dd>{{ "%.6f"|format(s.latitude) }}, {{ "%.6f"|format(s.longitude) }}</dd></div>
+            <div><dt>{{ t('Photos') }}</dt><dd>{{ photo_count }}</dd></div>
+            <div><dt>{{ t('License') }}</dt><dd>{{ s.license or t('Not selected') }}{% if s.license_wikitext and s.license_wikitext != s.license %} <small>({{ s.license_wikitext }})</small>{% endif %}</dd></div>
+            <div><dt>{{ t('Release rights') }}</dt><dd>
+              {% if s.work_origin == 'other' %}{{ t('Created by someone else') }}{% else %}{{ t('Created by me') }}{% endif %}
+              {% if s.work_origin == 'other' %}
+                {% if s.source_author %} · {{ t('Author') }}: {{ s.source_author }}{% endif %}
+                {% if s.source_url %} · {{ t('Source') }}: {{ s.source_url }}{% endif %}
+              {% elif s.authorship == 'contains_others' %}
+                · {{ t('Contains work of others') }}
+              {% elif s.authorship == 'self' %}
+                · {{ t('Entirely my own work') }}
+              {% endif %}
+            </dd></div>
+            <div><dt>{{ t('Wikidata') }}</dt><dd>
+              {% if s.qid %}{{ t('Update existing item') }} <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% elif s.new_item_confirmed %}{{ t('Create a new Wikidata item') }}{% else %}{{ t('No Wikidata item selected') }}{% endif %}
+            </dd></div>
+            <div><dt>{{ t('Commons') }}</dt><dd>
+              {% if s.commons_file %}<a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">{{ s.commons_file }}</a>{% elif photo_count == 1 %}{{ t('Upload 1 photo when published') }}{% else %}{{ t('Upload {count} photos when published', count=photo_count) }}{% endif %}
+            </dd></div>
+            {% if s.statements %}
+            <div><dt>{{ t('Statement changes') }}</dt><dd>
+              <ul class="preview-statements">
+                {% for st in s.statements %}
+                <li>
+                  <strong>{{ st.property_label or st.property }}</strong> <small>{{ st.property }}</small>
+                  {% if st.removed %} — {{ t('remove statement') }}{% else %} → {{ st.value_label or st.value }}{% if st.value_label and st.value != st.value_label and not st.readonly %} <small>({{ st.value }})</small>{% endif %}{% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+            </dd></div>
+            {% endif %}
+            {% if s.publish_error %}<div><dt>{{ t('Last error') }}</dt><dd class="preview-error">{{ s.publish_error }}</dd></div>{% endif %}
+          </dl>
+        </div>
+      </template>
     </div>
   </article>
   {% endmacro %}
 
-  <section class="card" id="saved">
-    <h2>Your saved contributions</h2>
+  <section class="card contributions-card" id="saved">
+    <div class="card-header">
+      <div>
+        <h2>{{ t('Your contributions') }}</h2>
+        <p class="muted">{{ t('Drafts stay here until you publish them.') }}</p>
+      </div>
+    </div>
+
     {% if not session_username %}
-      <p class="muted">Sign in with Wikimedia to see the contributions you have saved.</p>
+      <div class="empty-state">
+        <p><strong>{{ t('Sign in to see your drafts.') }}</strong></p>
+      </div>
     {% elif drafts %}
-      <div class="saved-list">
+      <div class="saved-list" id="draftList">
         {% for s in drafts[:draft_limit] %}{{ saved_item(s) }}{% endfor %}
       </div>
       {% if drafts|length > draft_limit %}
+      {% set older = drafts|length - draft_limit %}
       <details class="saved-more">
-        <summary>Show {{ drafts|length - draft_limit }} older saved contribution{{ '' if drafts|length - draft_limit == 1 else 's' }}</summary>
+        <summary>{% if older == 1 %}{{ t('Show 1 older draft') }}{% else %}{{ t('Show {count} older drafts', count=older) }}{% endif %}</summary>
         <div class="saved-list">
           {% for s in drafts[draft_limit:] %}{{ saved_item(s) }}{% endfor %}
         </div>
       </details>
       {% endif %}
-      <p class="muted saved-hint">Published contributions move to the list below and appear on the map.</p>
     {% else %}
-      <p class="muted">No saved contributions yet. Add the first one above.</p>
+      <div class="empty-state" id="noDrafts">
+        <p><strong>{{ t('No drafts yet.') }}</strong></p>
+        <p class="muted">{{ t('Your saved contribution will show up here before publishing.') }}</p>
+      </div>
     {% endif %}
 
     {% if published %}
     <details class="published-group">
-      <summary>Published contributions ({{ published|length }})</summary>
+      <summary>{{ t('Published ({count})', count=published|length) }}</summary>
       <ul class="published-list">
         {% for s in published %}
-        <li>
-          <strong>{{ s.site_name }}</strong>
-          {% if s.qid %} · <a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% endif %}
-          {% if s.commons_file %} · <a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">Commons</a>{% endif %}
+        <li class="published-item">
+          <div>
+            <strong>{{ s.site_name }}</strong>
+            <span class="muted">· {{ s.site_type }}</span>
+          </div>
+          <div class="published-links">
+            {% if s.qid %}<a href="https://www.wikidata.org/wiki/{{ s.qid }}" target="_blank" rel="noopener">{{ s.qid }}</a>{% endif %}
+            {% if s.commons_file %}<a href="https://commons.wikimedia.org/wiki/File:{{ s.commons_file }}" target="_blank" rel="noopener">{{ t('Commons') }}</a>{% endif %}
+          </div>
         </li>
         {% endfor %}
       </ul>
@@ -203,17 +467,43 @@
 
 <div id="toastArea" class="toast-area" aria-live="polite"></div>
 
-<dialog id="confirmDialog" class="modal" aria-labelledby="confirmTitle">
+<dialog id="previewDialog" class="modal preview-dialog" aria-labelledby="previewTitle">
   <form method="dialog" class="modal-card">
-    <h2 id="confirmTitle">Please confirm</h2>
-    <p id="confirmMessage"></p>
+    <h2 id="previewTitle">{{ t('Draft preview') }}</h2>
+    <div id="previewBody" class="modal-message preview-body"></div>
     <div class="modal-actions">
-      <button type="submit" id="confirmCancel" class="button" value="cancel">Cancel</button>
-      <button type="submit" id="confirmOk" class="button primary danger" value="confirm">Confirm</button>
+      <button type="submit" class="button secondary" value="close">{{ t('Close') }}</button>
     </div>
   </form>
 </dialog>
 
+<dialog id="confirmDialog" class="modal" aria-labelledby="confirmTitle">
+  <form method="dialog" class="modal-card">
+    <h2 id="confirmTitle">{{ t('Please confirm') }}</h2>
+    <div id="confirmMessage" class="modal-message"></div>
+    <div class="modal-actions">
+      <button type="submit" id="confirmCancel" class="button secondary" value="cancel">{{ t('Cancel') }}</button>
+      <button type="submit" id="confirmOk" class="button primary danger" value="confirm">{{ t('Confirm') }}</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  window.TM_CONFIG = {
+    liveWrites: {{ 'true' if live_writes else 'false' }},
+    signedIn: {{ 'true' if session_username else 'false' }},
+    username: {{ (session_username or '')|tojson }},
+    campaigns: {{ campaigns|tojson }},
+    languages: {{ ui_language_codes|tojson }},
+    defaultCenter: [9.0820, 8.6753],
+    defaultZoom: 5
+  };
+  window.TM_I18N = {{ js_i18n|tojson }};
+</script>
+<script src="{{ url_for('static', filename='i18n.js') }}"></script>
+<script src="{{ url_for('static', filename='category-typeahead.js') }}"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{{ url_for('static', filename='offline.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

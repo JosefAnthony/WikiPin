@@ -1,0 +1,18 @@
+{
+  "name": "WikiPin - Add place photos to Wikimedia Commons and Wikidata",
+  "short_name": "WikiPin",
+  "description": "Prepare photo contributions offline and synchronise them to Wikimedia Commons and Wikidata when you reconnect.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1d5f8a",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

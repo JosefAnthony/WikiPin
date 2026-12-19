@@ -1,4 +1,5 @@
 import os
+import re
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -71,6 +72,13 @@ TRUSTED_HOSTS = [
 # Optional project metadata (the core tool does not require a campaign)
 # ---------------------------------------------------------------------------
 CAMPAIGN = os.environ.get("CAMPAIGN", "")
+# Comma-separated Wikimedia usernames allowed to manage campaigns from the UI.
+# Development sign-ins are also treated as administrators when DEV_AUTH is on.
+ADMIN_USERS = [
+    name.strip()
+    for name in os.environ.get("ADMIN_USERS", "").split(",")
+    if name.strip()
+]
 
 # ---------------------------------------------------------------------------
 # Wikimedia OAuth configuration
@@ -110,8 +118,8 @@ WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 WIKIDATA_BASE = "https://www.wikidata.org"
 
 USER_AGENT = (
-    "NaijaWikiTouristMapper/1.0 "
-    "(Nigeria Tourism Wikimedia prototype; contact@example.org)"
+    "WikiPin/1.0 "
+    "(Wikimedia Commons and Wikidata place contribution tool; contact@example.org)"
 )
 
 # ---------------------------------------------------------------------------
@@ -126,6 +134,30 @@ PROP_LOCATED_IN = "P131"
 # a verified value for a specific project, but an empty value is safest.
 DEFAULT_INSTANCE_OF_QID = os.environ.get("DEFAULT_INSTANCE_OF_QID", "").strip()
 
+# Form "Type" choices mapped to Wikidata P31 (instance of) items.
+SITE_TYPES = [
+    {"key": "place", "label": "Place", "qid": "Q618123"},
+    {"key": "building", "label": "Building", "qid": "Q41176"},
+    {"key": "historical site", "label": "Historical site", "qid": "Q1081138"},
+    {"key": "cultural site", "label": "Cultural site", "qid": "Q210272"},
+    {"key": "museum", "label": "Museum", "qid": "Q33506"},
+    {"key": "monument", "label": "Monument", "qid": "Q4989906"},
+    {"key": "natural feature", "label": "Natural feature", "qid": "Q271669"},
+    {"key": "tourist attraction", "label": "Tourist attraction", "qid": "Q570116"},
+    {"key": "other", "label": "Other", "qid": ""},
+]
+
+
+def site_type_qid(value):
+    """Resolve a site type key, label or QID to its Wikidata P31 QID."""
+    text = (value or "").strip().lower()
+    if not text:
+        return None
+    for item in SITE_TYPES:
+        if text in (item["key"].lower(), item["label"].lower(), item["qid"].lower()):
+            return item["qid"] or None
+    return None
+
 # Optional Commons category supplied by a project organizer.
 COMMONS_CAMPAIGN_CATEGORY = os.environ.get("COMMONS_CAMPAIGN_CATEGORY", "").strip()
 
@@ -136,9 +168,54 @@ ALLOWED_LICENSES = {
     "CC BY 4.0": "{{cc-by-4.0}}",
     "CC0 1.0": "{{cc-zero}}",
 }
+# UploadWizard-style release-rights choices shown in the form.
+LICENSE_OPTIONS = [
+    {
+        "key": "CC0 1.0",
+        "label": "Creative Commons CC0 Waiver (CC0)",
+        "help": "release all rights, anyone is free to use this work in any way",
+    },
+    {
+        "key": "CC BY 4.0",
+        "label": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "help": "requires the person using this media to give appropriate credit",
+    },
+    {
+        "key": "CC BY-SA 4.0",
+        "label": "Creative Commons Attribution ShareAlike 4.0 (CC BY-SA 4.0)",
+        "help": (
+            "requires the person using this media to give appropriate credit "
+            "and distribute under the same license"
+        ),
+    },
+]
 DEFAULT_LICENSE = os.environ.get("DEFAULT_LICENSE", "CC BY-SA 4.0")
 if DEFAULT_LICENSE not in ALLOWED_LICENSES:
     DEFAULT_LICENSE = "CC BY-SA 4.0"
+
+_CUSTOM_LICENSE_RE = re.compile(r"^\{\{\s*[A-Za-z0-9][A-Za-z0-9 _.,|=/\-]*\s*\}\}$")
+
+
+def normalize_custom_license(value):
+    """Return a safe Commons license template such as ``{{cc-by-sa-3.0}}``."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    text = re.sub(r"\s+", " ", text)
+    if not text.startswith("{{"):
+        text = "{{" + text + "}}"
+    if len(text) > 200 or not _CUSTOM_LICENSE_RE.match(text):
+        return None
+    return text
+
+
+def resolve_license(license_name, license_wikitext=None):
+    """Return the Commons license wikitext for a stored license, or None."""
+    if license_name in ALLOWED_LICENSES:
+        return ALLOWED_LICENSES[license_name]
+    if license_wikitext and normalize_custom_license(license_wikitext) == license_wikitext:
+        return license_wikitext
+    return None
 
 # ---------------------------------------------------------------------------
 # Live-write switch

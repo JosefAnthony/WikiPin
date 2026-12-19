@@ -25,7 +25,9 @@ class FakeClaims:
         return self.claims.get(prop, [])
 
     def add(self, claim):
-        prop = getattr(claim, "prop_nr", None)
+        prop = getattr(claim, "prop_nr", None) or getattr(
+            getattr(claim, "mainsnak", None), "property_number", None
+        )
         self.claims.setdefault(prop, []).append(claim)
 
 
@@ -57,8 +59,77 @@ class FakeItem:
         return self.new_entity
 
 
+class GetItemDetailsTests(unittest.TestCase):
+    def test_returns_instance_of_labels_and_coordinates(self):
+        claim_response = MagicMock()
+        claim_response.json.return_value = {
+            "entities": {
+                "Q1": {
+                    "labels": {"en": {"value": "Place"}},
+                    "descriptions": {"en": {"value": "desc"}},
+                    "claims": {
+                        "P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q41176"}}}}],
+                        "P625": [{"mainsnak": {"datavalue": {"value": {
+                            "latitude": 6.45, "longitude": 3.39,
+                        }}}}],
+                    },
+                }
+            }
+        }
+        label_response = MagicMock()
+        label_response.json.return_value = {
+            "entities": {"Q41176": {"labels": {"en": {"value": "building"}}}}
+        }
+        with patch.object(
+            wm_wikidata.requests, "get", side_effect=[claim_response, label_response]
+        ):
+            details = wm_wikidata.get_item_details("q1")
+
+        self.assertEqual(details["id"], "Q1")
+        self.assertEqual(details["label"], "Place")
+        self.assertEqual(
+            details["instance_of"], [{"id": "Q41176", "label": "building"}]
+        )
+        self.assertEqual(details["latitude"], 6.45)
+        self.assertEqual(details["longitude"], 3.39)
+
+
+    def test_search_includes_instance_of_and_coordinates(self):
+        search_response = MagicMock()
+        search_response.json.return_value = {
+            "search": [{"id": "Q133520068", "label": "Sahad Hospitals", "description": "hospital"}]
+        }
+        details_response = MagicMock()
+        details_response.json.return_value = {
+            "entities": {
+                "Q133520068": {
+                    "claims": {
+                        "P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q16917"}}}}],
+                        "P625": [{"mainsnak": {"datavalue": {"value": {
+                            "latitude": 8.97, "longitude": 7.50,
+                        }}}}],
+                    }
+                }
+            }
+        }
+        labels_response = MagicMock()
+        labels_response.json.return_value = {
+            "entities": {"Q16917": {"labels": {"en": {"value": "hospital"}}}}
+        }
+        with patch.object(
+            wm_wikidata.requests,
+            "get",
+            side_effect=[search_response, details_response, labels_response],
+        ):
+            results = wm_wikidata.search("Sahad", latitude=6.45, longitude=3.39)
+
+        self.assertEqual(results[0]["id"], "Q133520068")
+        self.assertEqual(results[0]["instance_of"], [{"id": "Q16917", "label": "hospital"}])
+        self.assertEqual(results[0]["latitude"], 8.97)
+
+
 class CreateItemTests(unittest.TestCase):
-    def _create(self, fake_item, qid=None):
+    def _create(self, fake_item, qid=None, instance_of_qid=None):
         fake_wbi = MagicMock()
         fake_wbi.item = fake_item
         with patch.object(wm_wikidata, "_login", return_value=fake_wbi), patch.object(
@@ -72,6 +143,7 @@ class CreateItemTests(unittest.TestCase):
                 lon=7.509684712956521,
                 commons_file="RCCG_Christ_the_Life_Parish.jpeg",
                 qid=qid,
+                instance_of_qid=instance_of_qid,
             )
 
     def test_new_item_gets_label_and_description(self):
@@ -90,6 +162,14 @@ class CreateItemTests(unittest.TestCase):
         )
         self.assertIsNotNone(entity.write_kwargs)
         self.assertEqual(entity.write_kwargs.get("maxlag"), 0)
+
+    def test_new_item_gets_instance_of_claim(self):
+        fake_item = FakeItem()
+
+        self._create(fake_item, instance_of_qid="Q41176")
+
+        claims = fake_item.new_entity.claims.get("P31")
+        self.assertEqual(len(claims), 1)
 
     def test_existing_item_missing_label_is_repaired(self):
         existing = FakeEntity(qid="Q141817527")

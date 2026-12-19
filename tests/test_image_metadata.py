@@ -51,9 +51,29 @@ class GpsFromImageTests(unittest.TestCase):
         with Image.open(_plain_jpeg()) as image:
             self.assertIsNone(image_metadata.gps_from_image(image))
 
+    def test_handles_null_terminated_direction_refs(self):
+        with Image.open(_jpeg_with_gps(b"S\x00", (6, 27, 0), b"W\x00", (3, 24, 0))) as image:
+            latitude, longitude = image_metadata.gps_from_image(image)
+
+        self.assertAlmostEqual(latitude, -6.45)
+        self.assertAlmostEqual(longitude, -3.4)
+
     def test_returns_none_for_out_of_range_coordinates(self):
         with Image.open(_jpeg_with_gps("N", (100, 0, 0), "E", (3, 24, 0))) as image:
             self.assertIsNone(image_metadata.gps_from_image(image))
+
+
+class XmpCoordinateTests(unittest.TestCase):
+    def test_parses_xmp_degrees_minutes_with_hemisphere(self):
+        self.assertAlmostEqual(image_metadata._parse_xmp_coordinate("6,27.0N"), 6.45)
+        self.assertAlmostEqual(image_metadata._parse_xmp_coordinate("3,24.0W"), -3.4)
+
+    def test_parses_xmp_degrees_minutes_seconds(self):
+        self.assertAlmostEqual(image_metadata._parse_xmp_coordinate("6,27,0S"), -6.45)
+
+    def test_rejects_non_coordinate_values(self):
+        self.assertIsNone(image_metadata._parse_xmp_coordinate(""))
+        self.assertIsNone(image_metadata._parse_xmp_coordinate("north"))
 
 
 def _plain_jpeg():

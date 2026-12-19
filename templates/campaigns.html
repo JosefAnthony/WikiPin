@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="{{ ui_lang }}"{% if ui_rtl %} dir="rtl"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ t('Campaigns - WikiPin') }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="{{ url_for('home') }}" aria-label="{{ t('WikiPin home') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/>
+          <circle cx="12" cy="10" r="2.4" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-name">WikiPin</span>
+    </a>
+    <nav class="nav" aria-label="{{ t('Main navigation') }}">
+      <a class="navlink" href="{{ url_for('home') }}">{{ t('Contribute') }}</a>
+      <a class="navlink" href="{{ url_for('map_page') }}">{{ t('Map') }}</a>
+      {% if current_is_admin %}<a class="navlink active" href="{{ url_for('campaigns_page') }}">{{ t('Campaigns') }}</a>{% endif %}
+      <form class="language-switcher" action="{{ language_url }}" method="get">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+        <label class="visually-hidden" for="uiLanguage">{{ t('Language') }}</label>
+        <select id="uiLanguage" name="lang" aria-label="{{ t('Language') }}" onchange="this.form.submit()">
+          {% for lang in ui_languages %}
+          <option value="{{ lang.code }}"{% if lang.code == ui_lang %} selected{% endif %}>{{ lang.native }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button class="button small secondary" type="submit">{{ t('Switch language') }}</button></noscript>
+      </form>
+      <div id="authArea" class="auth-area">
+        {% if session_username %}
+          <span class="auth-user">{{ session_username }}</span>
+          <a class="navlink navlink-muted" href="{{ url_for('logout') }}">{{ t('Sign out') }}</a>
+        {% else %}
+          <a class="navlink navlink-button" href="{{ url_for('login') }}">{{ t('Sign in with Wikimedia') }}</a>
+        {% endif %}
+      </div>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap page-main">
+  <div class="page-title">
+    <p class="eyebrow">{{ t('Campaign setup') }}</p>
+    <h1>{{ t('Campaigns') }}</h1>
+    <p class="page-lead">{{ t('Set up campaigns with organizer, dates, location, Commons category and project link.') }}</p>
+  </div>
+
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+    <div class="flash" role="status" aria-live="polite">
+      {% for m in messages %}<p>{{ m }}</p>{% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  {% if errors %}
+  <div class="notice campaign-errors" role="alert">
+    <ul>
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <section class="card campaign-form-card">
+    <div class="card-header">
+      <h2>{% if editing %}{{ t('Edit campaign') }}{% else %}{{ t('New campaign') }}{% endif %}</h2>
+      {% if editing %}<p class="muted">{{ editing.name }}</p>{% endif %}
+    </div>
+    <form method="post" action="{% if editing %}{{ url_for('update_campaign_view', campaign_id=editing.id) }}{% else %}{{ url_for('create_campaign_view') }}{% endif %}">
+      <div class="grid">
+        <label for="campaignName">{{ t('Campaign name') }} <span class="req">{{ t('required') }}</span>
+          <input id="campaignName" name="name" maxlength="120" required value="{{ form_data.name }}" placeholder="{{ t('e.g. Wiki Loves Monuments 2026') }}">
+        </label>
+        <div class="field">
+          <label for="campaignCategory">{{ t('Commons category') }} <span class="req">{{ t('required') }}</span></label>
+          <div class="typeahead" id="campaignCategoryTypeahead" data-commons-category>
+            <input id="campaignCategory" name="commons_category" maxlength="255" required value="{{ form_data.commons_category }}" placeholder="{{ t('Search Wikimedia Commons categories...') }}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="campaignCategorySuggestions" aria-haspopup="listbox">
+            <div id="campaignCategorySuggestions" class="typeahead-menu" role="listbox" hidden></div>
+          </div>
+          <span class="help">{{ t('Category applied to uploaded files, without the Category: prefix.') }}</span>
+        </div>
+      </div>
+      <div class="grid">
+        <label for="campaignOrganizer">{{ t('Organizer / contact') }} <span class="req">{{ t('required') }}</span>
+          <input id="campaignOrganizer" name="organizer" maxlength="200" required value="{{ form_data.organizer }}" placeholder="{{ t('e.g. Wiki Loves Monuments team or @Organizer') }}">
+        </label>
+        <label for="campaignLocation">{{ t('Location or region') }} <span class="req">{{ t('required') }}</span>
+          <input id="campaignLocation" name="location" maxlength="200" required value="{{ form_data.location }}" placeholder="{{ t('e.g. Nigeria') }}">
+        </label>
+      </div>
+      <div class="grid">
+        <label for="campaignStartDate">{{ t('Start date') }} <span class="req">{{ t('required') }}</span>
+          <input id="campaignStartDate" name="start_date" type="date" required value="{{ form_data.start_date }}">
+        </label>
+        <label for="campaignEndDate">{{ t('End date') }} <span class="req">{{ t('required') }}</span>
+          <input id="campaignEndDate" name="end_date" type="date" required value="{{ form_data.end_date }}">
+        </label>
+      </div>
+      <label for="campaignDescription">{{ t('Short description') }} <span class="req">{{ t('required') }}</span>
+        <textarea id="campaignDescription" name="description" rows="3" maxlength="1000" required placeholder="{{ t('What is this campaign about?') }}">{{ form_data.description }}</textarea>
+      </label>
+      <label for="campaignObjectives">{{ t('Objectives') }} <span class="optional">{{ t('(optional)') }}</span>
+        <textarea id="campaignObjectives" name="objectives" rows="3" maxlength="2000" placeholder="{{ t('What should the campaign achieve?') }}">{{ form_data.objectives }}</textarea>
+      </label>
+      <div class="grid">
+        <label for="campaignTargetPhotos">{{ t('Photo target') }} <span class="optional">{{ t('(optional)') }}</span>
+          <input id="campaignTargetPhotos" name="target_photos" type="number" min="1" step="1" value="{{ form_data.target_photos }}">
+        </label>
+        <label for="campaignTargetItems">{{ t('Wikidata item target') }} <span class="optional">{{ t('(optional)') }}</span>
+          <input id="campaignTargetItems" name="target_items" type="number" min="1" step="1" value="{{ form_data.target_items }}">
+        </label>
+      </div>
+      <label for="campaignTargetContributors">{{ t('Contributor target') }} <span class="optional">{{ t('(optional)') }}</span>
+        <input id="campaignTargetContributors" name="target_contributors" type="number" min="1" step="1" value="{{ form_data.target_contributors }}">
+        <span class="help">{{ t('Targets are optional. Progress is shown on the campaign dashboard.') }}</span>
+      </label>
+      <label for="campaignProjectUrl">{{ t('Project link') }} <span class="req">{{ t('required') }}</span>
+        <input id="campaignProjectUrl" name="project_url" type="url" maxlength="500" required value="{{ form_data.project_url }}" placeholder="{{ t('e.g. https://example.org/campaign') }}">
+        <span class="help">{{ t('Link for contributors to learn more.') }}</span>
+      </label>
+      <label class="checkbox-field" for="campaignActive">
+        <input type="checkbox" id="campaignActive" name="is_active" value="1"{% if form_data.is_active %} checked{% endif %}>
+        <span><strong>{{ t('Active') }}</strong> <small class="muted">{{ t('Inactive campaigns stay on existing contributions but are hidden from the contribution form.') }}</small></span>
+      </label>
+      <div class="form-actions">
+        <button class="button primary" type="submit">{{ t('Save campaign') }}</button>
+        {% if editing %}<a class="button secondary" href="{{ url_for('campaigns_page') }}">{{ t('Cancel') }}</a>{% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="card campaign-list-card">
+    <div class="card-header">
+      <h2>{{ t('Configured campaigns') }}</h2>
+      <p class="muted">{{ t('Create a campaign to group contributions and apply campaign metadata when publishing.') }}</p>
+    </div>
+    {% if campaigns %}
+    <div class="campaign-list">
+      {% for c in campaigns %}
+      <article class="campaign-item">
+        <div class="campaign-item-head">
+          <div class="campaign-item-title">
+            <strong>{{ c.name }}</strong>
+            <span class="status-chip {% if c.is_active %}status-ok{% else %}status-neutral{% endif %}">{{ t('Active') if c.is_active else t('Inactive') }}</span>
+          </div>
+          <div class="campaign-item-actions">
+            <a class="button small primary" href="{{ url_for('campaign_dashboard_page', campaign_id=c.id) }}">{{ t('View dashboard') }}</a>
+            <a class="button small secondary" href="{{ url_for('edit_campaign_page', campaign_id=c.id) }}">{{ t('Edit') }}</a>
+            <form method="post" action="{{ url_for('delete_campaign_view', campaign_id=c.id) }}" data-confirm="{{ t('Delete this campaign?') }}" onsubmit="return confirm(this.dataset.confirm)">
+              <button class="button small danger" type="submit">{{ t('Delete') }}</button>
+            </form>
+          </div>
+        </div>
+        {% if c.description %}<p class="campaign-item-desc">{{ c.description }}</p>{% endif %}
+        {% if c.objectives %}<p class="campaign-item-desc"><strong>{{ t('Objectives') }}:</strong> {{ c.objectives }}</p>{% endif %}
+        <p class="campaign-item-meta">
+          {% if c.organizer %}<span>{{ t('Organizer / contact') }}: {{ c.organizer }}</span>{% endif %}
+          {% if c.location %}<span>{{ t('Location or region') }}: {{ c.location }}</span>{% endif %}
+          {% if c.start_date and c.end_date %}<span>{{ c.start_date }} – {{ c.end_date }}</span>{% endif %}
+          {% if c.commons_category %}<span>{{ t('Commons category') }}: {{ c.commons_category }}</span>{% endif %}
+          {% if c.project_url %}<span><a href="{{ c.project_url }}" target="_blank" rel="noopener">{{ t('Project link') }}</a></span>{% endif %}
+          {% if c.target_photos %}<span>{{ t('Photo target') }}: {{ c.target_photos }}</span>{% endif %}
+          {% if c.target_items %}<span>{{ t('Wikidata item target') }}: {{ c.target_items }}</span>{% endif %}
+          {% if c.target_contributors %}<span>{{ t('Contributor target') }}: {{ c.target_contributors }}</span>{% endif %}
+          <span>{{ t('{count} contributions', count=c.submission_count) }}</span>
+        </p>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <p><strong>{{ t('No campaigns yet.') }}</strong></p>
+      <p class="muted">{{ t('Create a campaign to group contributions and apply campaign metadata when publishing.') }}</p>
+    </div>
+    {% endif %}
+  </section>
+</main>
+
+<script>
+  window.TM_I18N = {{ js_i18n|tojson }};
+</script>
+<script src="{{ url_for('static', filename='i18n.js') }}"></script>
+<script src="{{ url_for('static', filename='category-typeahead.js') }}"></script>
+</body>
+</html>

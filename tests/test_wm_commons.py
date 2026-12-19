@@ -1,3 +1,5 @@
+import hashlib
+import io
 import os
 import tempfile
 import unittest
@@ -129,6 +131,86 @@ class UploadCommentTests(unittest.TestCase):
                 call.kwargs["data"]["comment"], call.kwargs["data"]["text"]
             )
         self.assertEqual(second.kwargs["data"]["filekey"], "stash-key")
+
+
+class DuplicateLookupTests(unittest.TestCase):
+    def test_search_categories_returns_clean_names(self):
+        session = MagicMock()
+        session.get.return_value = _Response({
+            "query": {
+                "search": [
+                    {"title": "Category:Wiki Loves Monuments"},
+                    {"title": "Category:Wiki Loves Earth"},
+                    {"title": "Category:Wiki Loves Monuments"},
+                    {"title": ""},
+                ]
+            }
+        })
+        results = wm_commons.search_categories("Category:Wiki Loves", session=session)
+        self.assertEqual(results, ["Wiki Loves Monuments", "Wiki Loves Earth"])
+        params = session.get.call_args.kwargs["params"]
+        self.assertEqual(params["action"], "query")
+        self.assertEqual(params["list"], "search")
+        self.assertEqual(params["srnamespace"], "14")
+        self.assertEqual(params["srsearch"], "Wiki Loves")
+        self.assertEqual(params["format"], "json")
+
+    def test_search_categories_ignores_empty_queries(self):
+        session = MagicMock()
+        self.assertEqual(wm_commons.search_categories("   ", session=session), [])
+        session.get.assert_not_called()
+
+    def test_find_duplicates_returns_file_metadata(self):
+        session = MagicMock()
+        session.get.return_value = _Response({
+            "query": {
+                "allimages": [{
+                    "name": "Tinubu_Square.jpg",
+                    "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Tinubu_Square.jpg",
+                    "user": "Uploader",
+                    "timestamp": "2026-01-01T00:00:00Z",
+                    "size": 1234,
+                    "mime": "image/jpeg",
+                }]
+            }
+        })
+
+        matches = wm_commons.find_duplicates(session, "a" * 40)
+
+        self.assertEqual(len(matches), 1)
+        match = matches[0]
+        self.assertEqual(match["name"], "Tinubu_Square.jpg")
+        self.assertEqual(match["title"], "File:Tinubu Square.jpg")
+        self.assertEqual(
+            match["page_url"],
+            "https://commons.wikimedia.org/wiki/File:Tinubu_Square.jpg",
+        )
+        params = session.get.call_args.kwargs["params"]
+        self.assertEqual(params["list"], "allimages")
+        self.assertEqual(params["aisha1"], "a" * 40)
+
+    def test_find_duplicate_returns_first_name(self):
+        session = MagicMock()
+        session.get.return_value = _Response({
+            "query": {"allimages": [{"name": "Tinubu_Square.jpg"}]}
+        })
+
+        self.assertEqual(
+            wm_commons.find_duplicate(session, "b" * 40), "Tinubu_Square.jpg"
+        )
+
+    def test_commons_filename_can_include_unique_suffix(self):
+        self.assertEqual(
+            wm_commons.build_commons_filename("Tinubu Square", "jpg", suffix="a1b2c3d4"),
+            "Tinubu_Square_A1b2c3d4.jpg",
+        )
+
+    def test_sha1_stream_hashes_and_rewinds(self):
+        stream = io.BytesIO(b"photo-bytes")
+        expected = hashlib.sha1(b"photo-bytes").hexdigest()
+
+        self.assertEqual(wm_commons.sha1_stream(stream), expected)
+        self.assertEqual(stream.read(), b"photo-bytes")
 
 
 if __name__ == "__main__":
