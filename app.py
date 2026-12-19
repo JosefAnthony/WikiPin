@@ -362,6 +362,7 @@ def _render_campaigns_page(campaign=None, form_data=None, errors=None):
         editing=campaign,
         form_data=form_data,
         errors=errors or [],
+        session_username=(current_identity() or {}).get("username"),
     )
 
 
@@ -554,6 +555,7 @@ def campaign_dashboard_page(campaign_id):
     return render_template(
         "campaign_dashboard.html",
         status_labels=COMBINED_STATUS_LABELS,
+        session_username=(current_identity() or {}).get("username"),
         **_campaign_dashboard_data(report),
     )
 
