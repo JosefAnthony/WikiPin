@@ -567,6 +567,48 @@ class OfflineShellAssetsTests(OfflineSyncBase):
         ]:
             self.assertIn(asset, sw_js)
 
+    def test_mobile_camera_and_gallery_picker_wiring(self):
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+        for snippet in [
+            'id="photoCamera"',
+            'capture="environment"',
+            'id="photoGallery"',
+            'accept="image/jpeg,image/png,image/webp" multiple',
+            'id="takePhotoBtn"',
+            'id="choosePhotosBtn"',
+            "Take photo",
+            "Choose from gallery",
+            'id="photoPickerHelp"',
+            "iPhone HEIC photos are converted to JPEG automatically. If a file is still HEIC, export it as JPG first.",
+        ]:
+            self.assertIn(snippet, html)
+        self.assertNotIn('id="photo"', html)
+
+        app_js = (ROOT / "static/app.js").read_text(encoding="utf-8")
+        for snippet in [
+            '$("#photoCamera")',
+            '$("#photoGallery")',
+            '$("#takePhotoBtn")',
+            '$("#choosePhotosBtn")',
+            "cameraInput.click()",
+            "galleryInput.click()",
+            '["heic", "heif"]',
+            '"image/heic"',
+            '"image/heif"',
+            't(\'"{name}" is a HEIC/HEIF photo. Export it as JPG before uploading.\'',
+        ]:
+            self.assertIn(snippet, app_js)
+
+        style_css = (ROOT / "static/style.css").read_text(encoding="utf-8")
+        for snippet in [
+            ".photo-picker-actions",
+            ".photo-picker-note",
+            ".photo-picker-actions .button",
+        ]:
+            self.assertIn(snippet, style_css)
+
     def test_prefetch_request_does_not_change_saved_interface_language(self):
         with self.client.session_transaction() as sess:
             sess["ui_language"] = "en"
