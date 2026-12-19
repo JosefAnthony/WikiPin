@@ -175,6 +175,205 @@ def search(q, limit=10, latitude=None, longitude=None):
     return results
 
 
+def _entity_has_image(claims):
+    """Return True if a Wikidata entity has a usable P18 (image) claim."""
+    for claim in (claims or {}).get(config.PROP_IMAGE, []):
+        if claim.get("rank") == "deprecated":
+            continue
+        snak = claim.get("mainsnak") or {}
+        if snak.get("snaktype") != "value":
+            continue
+        value = (snak.get("datavalue") or {}).get("value")
+        if value:
+            return True
+    return False
+
+
+def _pick_lang_value(mapping, lang, fallback=""):
+    """Pick a label/description in `lang`, falling back to English."""
+    if not isinstance(mapping, dict):
+        return fallback
+    for code in (lang, "en"):
+        if not code:
+            continue
+        entry = mapping.get(code)
+        if isinstance(entry, dict) and entry.get("value"):
+            return entry["value"]
+    for entry in mapping.values():
+        if isinstance(entry, dict) and entry.get("value"):
+            return entry["value"]
+    return fallback
+
+
+def find_nearby_missing_photos(lat, lon, radius_m=5000, limit=30, lang="en"):
+    """Find nearby Wikidata items that have coordinates (P625) but no image (P18).
+
+    Uses Wikidata's MediaWiki ``geosearch`` API (max radius 10 km, max 50
+    candidates) followed by a single batched ``wbgetentities`` lookup so
+    responses stay fast and reliable without SPARQL timeouts.
+    """
+    lat = float(lat)
+    lon = float(lon)
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise ValueError("Coordinates out of range.")
+
+    try:
+        radius_m = int(round(float(radius_m)))
+    except (TypeError, ValueError):
+        radius_m = 5000
+    radius_m = max(100, min(radius_m, 10000))
+
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 30
+    limit = max(1, min(limit, 50))
+
+    lang = (lang or "en").strip().lower().split("-", 1)[0] or "en"
+    languages = lang if lang == "en" else f"{lang}|en"
+    headers = {"User-Agent": config.USER_AGENT}
+
+    geo_response = requests.get(
+        config.WIKIDATA_API,
+        params={
+            "action": "query",
+            "list": "geosearch",
+            "gscoord": f"{lat:.6f}|{lon:.6f}",
+            "gsradius": str(radius_m),
+            "gslimit": "50",
+            "gsnamespace": "0",
+            "format": "json",
+        },
+        headers=headers,
+        timeout=15,
+    )
+    geo_response.raise_for_status()
+    rows = geo_response.json().get("query", {}).get("geosearch", [])
+
+    candidates = []
+    seen = set()
+    for row in rows:
+        qid = (row.get("title") or "").strip().upper()
+        if not re.fullmatch(r"Q\d+", qid) or qid in seen:
+            continue
+        item_lat = row.get("lat")
+        item_lon = row.get("lon")
+        if item_lat is None or item_lon is None:
+            continue
+        seen.add(qid)
+        dist = row.get("dist")
+        if dist is None:
+            dist = _distance_m(lat, lon, float(item_lat), float(item_lon))
+        candidates.append({
+            "id": qid,
+            "latitude": float(item_lat),
+            "longitude": float(item_lon),
+            "distance_m": max(0, round(float(dist))),
+        })
+
+    if not candidates:
+        return {
+            "places": [],
+            "total_checked": 0,
+            "missing_count": 0,
+            "with_photos_count": 0,
+            "radius": radius_m,
+            "latitude": round(lat, 6),
+            "longitude": round(lon, 6),
+        }
+
+    ids = "|".join(c["id"] for c in candidates[:50])
+    details_response = requests.get(
+        config.WIKIDATA_API,
+        params={
+            "action": "wbgetentities",
+            "ids": ids,
+            "props": "labels|descriptions|claims",
+            "languages": languages,
+            "format": "json",
+            "formatversion": "2",
+        },
+        headers=headers,
+        timeout=15,
+    )
+    details_response.raise_for_status()
+    entities = details_response.json().get("entities", {})
+
+    total_checked = 0
+    with_photos_count = 0
+    missing = []
+    all_type_ids = []
+    seen_types = set()
+
+    for candidate in candidates[:50]:
+        qid = candidate["id"]
+        entity = entities.get(qid)
+        if not entity or entity.get("missing"):
+            continue
+        total_checked += 1
+        claims = entity.get("claims") or {}
+        if _entity_has_image(claims):
+            with_photos_count += 1
+            continue
+        type_ids = _claim_ids(claims, config.PROP_INSTANCE_OF)
+        for tid in type_ids:
+            if tid not in seen_types:
+                seen_types.add(tid)
+                all_type_ids.append(tid)
+        missing.append({
+            "id": qid,
+            "label": _pick_lang_value(entity.get("labels"), lang, fallback=qid),
+            "description": _pick_lang_value(entity.get("descriptions"), lang, fallback=""),
+            "latitude": candidate["latitude"],
+            "longitude": candidate["longitude"],
+            "distance_m": candidate["distance_m"],
+            "url": f"{config.WIKIDATA_BASE}/wiki/{qid}",
+            "has_image": False,
+            "_type_ids": type_ids,
+        })
+
+    type_labels = {}
+    if missing and all_type_ids:
+        try:
+            labels_response = requests.get(
+                config.WIKIDATA_API,
+                params={
+                    "action": "wbgetentities",
+                    "ids": "|".join(all_type_ids[:50]),
+                    "props": "labels",
+                    "languages": languages,
+                    "format": "json",
+                    "formatversion": "2",
+                },
+                headers=headers,
+                timeout=15,
+            )
+            labels_response.raise_for_status()
+            for tid, ent in labels_response.json().get("entities", {}).items():
+                label = _pick_lang_value(ent.get("labels"), lang, fallback="")
+                if label:
+                    type_labels[tid] = label
+        except Exception:
+            pass
+
+    for item in missing:
+        type_ids = item.pop("_type_ids", [])
+        item["instance_of"] = [
+            {"id": tid, "label": type_labels.get(tid, tid)} for tid in type_ids
+        ]
+
+    missing.sort(key=lambda item: item["distance_m"])
+    return {
+        "places": missing[:limit],
+        "total_checked": total_checked,
+        "missing_count": len(missing),
+        "with_photos_count": with_photos_count,
+        "radius": radius_m,
+        "latitude": round(lat, 6),
+        "longitude": round(lon, 6),
+    }
+
+
 def _search_entities(q, kind="item", limit=10):
     """Search Wikidata entities (items or properties) without claim lookups."""
     q = (q or "").strip()

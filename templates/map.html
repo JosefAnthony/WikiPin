@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="{{ ui_lang }}"{% if ui_rtl %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
@@ -47,29 +47,67 @@
 
 <main class="wrap page-main">
   <div class="page-title">
-    <p class="eyebrow">{{ t('Public contributions') }}</p>
+    <p class="eyebrow">{{ t('Discover & contribute') }}</p>
     <h1>{{ t('Published places') }}</h1>
-    <p class="page-lead">{{ t('Photos and places published to Wikimedia Commons and connected to Wikidata.') }}</p>
+    <p class="page-lead">{{ t('Explore published contributions and discover nearby Wikidata places that still need a photo.') }}</p>
   </div>
+
+  <section class="card map-toolbar" aria-label="{{ t('Find places needing photos') }}">
+    <div class="map-toolbar-row">
+      <div class="map-filter-pills" role="group" aria-label="{{ t('Map layers') }}">
+        <button type="button" class="map-pill active" data-layer="all" aria-pressed="true">
+          {{ t('All') }} <span class="pill-count" id="countAll">0</span>
+        </button>
+        <button type="button" class="map-pill" data-layer="published" aria-pressed="false">
+          <span class="legend-dot legend-published" aria-hidden="true"></span>
+          {{ t('Published') }} <span class="pill-count" id="countPublished">0</span>
+        </button>
+        <button type="button" class="map-pill" data-layer="missing" aria-pressed="false">
+          <span class="legend-dot legend-missing" aria-hidden="true"></span>
+          {{ t('Needs photo') }} <span class="pill-count" id="countMissing">0</span>
+        </button>
+      </div>
+      <div class="map-finder-actions">
+        <label class="map-radius-label" for="nearbyRadius">
+          <span class="visually-hidden">{{ t('Search radius') }}</span>
+          <select id="nearbyRadius" aria-label="{{ t('Search radius') }}">
+            <option value="1000">{{ t('1 km') }}</option>
+            <option value="3000">{{ t('3 km') }}</option>
+            <option value="5000" selected>{{ t('5 km') }}</option>
+            <option value="10000">{{ t('10 km') }}</option>
+          </select>
+        </label>
+        <button type="button" id="findNearbyBtn" class="button small primary">{{ t('Use my location') }}</button>
+        <button type="button" id="searchAreaBtn" class="button small secondary">{{ t('Search this area') }}</button>
+      </div>
+    </div>
+    <p id="nearbyStatus" class="muted small-note map-status" aria-live="polite">{{ t('Use your location or pan the map and click "Search this area" to find Wikidata items without photos.') }}</p>
+  </section>
 
   <div class="map-layout">
     <section class="card map-panel">
       <div class="map-panel-head">
         <h2>{{ t('Map') }}</h2>
-        <span class="readiness-count" id="mapCount">{{ t('0 places') }}</span>
+        <div class="map-panel-meta">
+          <span class="map-legend">
+            <span><span class="legend-dot legend-published" aria-hidden="true"></span>{{ t('Published') }}</span>
+            <span><span class="legend-dot legend-missing" aria-hidden="true"></span>{{ t('Needs photo') }}</span>
+          </span>
+          <span class="readiness-count" id="mapCount">{{ t('0 places') }}</span>
+        </div>
       </div>
-      <div id="map" class="map-canvas" role="region" aria-label="{{ t('Map of published contributions') }}"></div>
+      <div id="map" class="map-canvas" role="region" aria-label="{{ t('Map of published contributions and places needing photos') }}"></div>
     </section>
 
-    <aside class="card map-list-panel" aria-label="{{ t('Published places') }}">
+    <aside class="card map-list-panel" aria-label="{{ t('Places on map') }}">
       <label class="map-search-label" for="mapSearch">
         <span class="visually-hidden">{{ t('Filter places') }}</span>
         <input id="mapSearch" type="search" placeholder="{{ t('Filter by name or type') }}">
       </label>
       <div id="placeList" class="place-list"></div>
       <div id="mapEmpty" class="empty-state" style="display:none;">
-        <p><strong>{{ t('No published places yet.') }}</strong></p>
-        <p class="muted">{{ t('When a contribution is published, it will appear here.') }}</p>
+        <p><strong>{{ t('No places on the map yet.') }}</strong></p>
+        <p class="muted">{{ t('Find nearby Wikidata places that need a photo, or add a new place.') }}</p>
         <p><a class="button small secondary" href="{{ url_for('home') }}#submit">{{ t('Add a place') }}</a></p>
       </div>
     </aside>
@@ -78,14 +116,35 @@
 
 <script>
   window.TM_I18N = {{ js_i18n|tojson }};
+  window.WIKIPIN_HOME_URL = {{ url_for('home')|tojson }};
 </script>
 <script src="{{ url_for('static', filename='i18n.js') }}"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
   const submissions = {{ submissions|tojson }};
+  const homeUrl = window.WIKIPIN_HOME_URL || '/';
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
   }[c]));
+
+  const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>';
+  const CAMERA_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+
+  const publishedIcon = L.divIcon({
+    className: 'wikipin-marker-wrap',
+    html: `<span class="wikipin-marker wikipin-marker-published" aria-hidden="true">${PIN_SVG}</span>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 28],
+    popupAnchor: [0, -24]
+  });
+
+  const missingIcon = L.divIcon({
+    className: 'wikipin-marker-wrap',
+    html: `<span class="wikipin-marker wikipin-marker-missing" aria-hidden="true">${CAMERA_SVG}</span>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 28],
+    popupAnchor: [0, -24]
+  });
 
   const map = L.map('map', { scrollWheelZoom: true }).setView([20, 0], 2);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -93,9 +152,33 @@
     attribution: '&copy; OpenStreetMap contributors'
   }).addTo(map);
 
-  const places = [];
-  submissions.forEach((s) => {
-    if (typeof s.latitude !== 'number' || typeof s.longitude !== 'number') return;
+  const publishedPlaces = [];
+  let missingPlaces = [];
+  let activeLayer = 'all';
+  let searchCircle = null;
+  let searchCenterMarker = null;
+  let nearbyAbortController = null;
+  let activeMarkerKey = null;
+
+  function formatDistance(meters) {
+    if (typeof meters !== 'number' || Number.isNaN(meters)) return '';
+    if (meters < 1000) return `${Math.round(meters)} m`;
+    return `${(meters / 1000).toFixed(1)} km`;
+  }
+
+  function contributeUrlFor(place) {
+    const params = new URLSearchParams();
+    if (place.id) params.set('qid', place.id);
+    if (place.label) params.set('site_name', place.label);
+    if (place.description) params.set('description', place.description);
+    if (typeof place.latitude === 'number') params.set('lat', place.latitude.toFixed(6));
+    if (typeof place.longitude === 'number') params.set('lon', place.longitude.toFixed(6));
+    const typeLabel = place.instance_of && place.instance_of[0] ? place.instance_of[0].label : '';
+    if (typeLabel && typeLabel !== place.instance_of[0].id) params.set('site_type', typeLabel);
+    return `${homeUrl}?${params.toString()}#submit`;
+  }
+
+  function buildPublishedPlace(s) {
     const media = s.photo
       ? `<img src="/uploads/${encodeURIComponent(s.photo)}" alt="${escapeHtml(s.site_name)}" loading="lazy">`
       : '';
@@ -105,9 +188,10 @@
     const commons = s.commons_file
       ? `<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(s.commons_file)}" target="_blank" rel="noopener">${escapeHtml(t('Commons file'))}</a>`
       : '';
-    const marker = L.marker([s.latitude, s.longitude]);
+    const marker = L.marker([s.latitude, s.longitude], { icon: publishedIcon });
     marker.bindPopup(`
       <div class="map-popup">
+        <span class="popup-badge popup-badge-published">${escapeHtml(t('Published'))}</span>
         <strong>${escapeHtml(s.site_name)}</strong>
         <div class="popup-meta">${escapeHtml(s.site_type || t('place'))}</div>
         ${s.description ? `<div class="popup-desc">${escapeHtml(s.description)}</div>` : ''}
@@ -115,56 +199,174 @@
         <div class="popup-links popup-meta">${qid}${qid && commons ? ' · ' : ''}${commons}</div>
       </div>
     `);
-    places.push({ ...s, marker });
+    return {
+      key: `pub:${s.id || s.commons_file || s.site_name}`,
+      kind: 'published',
+      site_name: s.site_name || '',
+      site_type: s.site_type || '',
+      description: s.description || '',
+      latitude: s.latitude,
+      longitude: s.longitude,
+      photo: s.photo || '',
+      qid: s.qid || '',
+      marker
+    };
+  }
+
+  function buildMissingPlace(p) {
+    const typeLabel = Array.isArray(p.instance_of) && p.instance_of.length
+      ? p.instance_of.map((entry) => entry.label || entry.id).filter(Boolean).slice(0, 2).join(', ')
+      : '';
+    const distText = formatDistance(p.distance_m);
+    const metaParts = [typeLabel, p.id, distText].filter(Boolean);
+    const contributeHref = contributeUrlFor(p);
+    const wikidataUrl = `https://www.wikidata.org/wiki/${encodeURIComponent(p.id)}`;
+    const marker = L.marker([p.latitude, p.longitude], { icon: missingIcon });
+    marker.bindPopup(`
+      <div class="map-popup">
+        <span class="popup-badge popup-badge-missing">${escapeHtml(t('Needs photo'))}</span>
+        <strong>${escapeHtml(p.label || p.id)}</strong>
+        <div class="popup-meta">${escapeHtml(metaParts.join(' · '))}</div>
+        ${p.description ? `<div class="popup-desc">${escapeHtml(p.description)}</div>` : ''}
+        <div class="popup-actions">
+          <a class="button small primary popup-cta" href="${escapeHtml(contributeHref)}">${escapeHtml(t('Add photo'))}</a>
+          <a class="popup-secondary-link" href="${escapeHtml(wikidataUrl)}" target="_blank" rel="noopener">${escapeHtml(t('Wikidata'))}</a>
+        </div>
+      </div>
+    `);
+    return {
+      key: `gap:${p.id}`,
+      kind: 'missing',
+      site_name: p.label || p.id,
+      site_type: typeLabel,
+      description: p.description || '',
+      latitude: p.latitude,
+      longitude: p.longitude,
+      distance_m: p.distance_m,
+      qid: p.id,
+      contributeHref,
+      marker
+    };
+  }
+
+  submissions.forEach((s) => {
+    if (typeof s.latitude !== 'number' || typeof s.longitude !== 'number') return;
+    publishedPlaces.push(buildPublishedPlace(s));
   });
 
   const placeList = document.getElementById('placeList');
   const mapEmpty = document.getElementById('mapEmpty');
   const mapCount = document.getElementById('mapCount');
   const mapSearch = document.getElementById('mapSearch');
+  const countAll = document.getElementById('countAll');
+  const countPublished = document.getElementById('countPublished');
+  const countMissing = document.getElementById('countMissing');
+  const nearbyStatus = document.getElementById('nearbyStatus');
+  const nearbyRadius = document.getElementById('nearbyRadius');
+  const findNearbyBtn = document.getElementById('findNearbyBtn');
+  const searchAreaBtn = document.getElementById('searchAreaBtn');
+  const layerPills = Array.from(document.querySelectorAll('.map-pill[data-layer]'));
 
-  function renderPlaces() {
+  function setStatus(text, tone = '') {
+    nearbyStatus.textContent = text;
+    nearbyStatus.classList.remove('status-error', 'status-ok');
+    if (tone === 'error') nearbyStatus.classList.add('status-error');
+    if (tone === 'ok') nearbyStatus.classList.add('status-ok');
+  }
+
+  function updateSearchOverlay(lat, lon, radius) {
+    if (searchCircle) map.removeLayer(searchCircle);
+    if (searchCenterMarker) map.removeLayer(searchCenterMarker);
+    searchCircle = L.circle([lat, lon], {
+      radius,
+      color: '#b76e00',
+      weight: 1.5,
+      dashArray: '6 5',
+      fillColor: '#f59e0b',
+      fillOpacity: 0.06,
+      interactive: false
+    }).addTo(map);
+    searchCenterMarker = L.circleMarker([lat, lon], {
+      radius: 5,
+      color: '#1b4b80',
+      weight: 2,
+      fillColor: '#ffffff',
+      fillOpacity: 1,
+      interactive: false
+    }).addTo(map);
+  }
+
+  function visibleSourcePlaces() {
+    if (activeLayer === 'published') return publishedPlaces;
+    if (activeLayer === 'missing') return missingPlaces;
+    return [...publishedPlaces, ...missingPlaces];
+  }
+
+  function renderPlaces({ fit = false } = {}) {
+    const allPlaces = [...publishedPlaces, ...missingPlaces];
+    countAll.textContent = String(allPlaces.length);
+    countPublished.textContent = String(publishedPlaces.length);
+    countMissing.textContent = String(missingPlaces.length);
+
     const query = (mapSearch.value || '').trim().toLowerCase();
-    const filtered = places.filter((p) => {
+    const scoped = visibleSourcePlaces();
+    const filtered = scoped.filter((p) => {
       if (!query) return true;
-      return [p.site_name, p.site_type, p.description]
+      return [p.site_name, p.site_type, p.description, p.qid]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(query));
     });
 
     placeList.innerHTML = '';
-    places.forEach((p) => { if (map.hasLayer(p.marker)) map.removeLayer(p.marker); });
+    allPlaces.forEach((p) => { if (map.hasLayer(p.marker)) map.removeLayer(p.marker); });
     filtered.forEach((p) => p.marker.addTo(map));
 
-    mapCount.textContent = places.length === 1 ? t('1 place') : t('{count} places', { count: places.length });
-    mapEmpty.style.display = places.length ? 'none' : 'block';
-    if (!places.length) {
-      map.setView([20, 0], 2);
-      mapSearch.disabled = true;
+    const totalVisible = filtered.length;
+    mapCount.textContent = totalVisible === 1 ? t('1 place') : t('{count} places', { count: totalVisible });
+    mapEmpty.style.display = allPlaces.length ? 'none' : 'block';
+    mapSearch.disabled = allPlaces.length === 0;
+
+    if (!allPlaces.length) {
+      if (fit) map.setView([20, 0], 2);
       return;
     }
-    mapSearch.disabled = false;
 
     if (!filtered.length) {
-      placeList.innerHTML = `<p class="muted small-note">${escapeHtml(t('No published places match your filter.'))}</p>`;
+      const emptyMsg = activeLayer === 'missing' && !missingPlaces.length
+        ? t('No missing-photo results loaded yet. Use your location or search this area.')
+        : t('No places match your filter.');
+      placeList.innerHTML = `<p class="muted small-note">${escapeHtml(emptyMsg)}</p>`;
       return;
     }
 
     filtered.forEach((p) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'place-item';
-      const thumb = p.photo
-        ? `<img src="/uploads/${encodeURIComponent(p.photo)}" alt="" loading="lazy">`
-        : '<span class="place-thumb-placeholder" aria-hidden="true">??</span>';
+      btn.className = `place-item place-item-${p.kind}`;
+      if (p.key === activeMarkerKey) btn.classList.add('active');
+
+      let thumb;
+      if (p.kind === 'published' && p.photo) {
+        thumb = `<img src="/uploads/${encodeURIComponent(p.photo)}" alt="" loading="lazy">`;
+      } else if (p.kind === 'missing') {
+        thumb = `<span class="place-thumb-placeholder place-thumb-missing" aria-hidden="true">${CAMERA_SVG}</span>`;
+      } else {
+        thumb = `<span class="place-thumb-placeholder" aria-hidden="true">${PIN_SVG}</span>`;
+      }
+
+      const subParts = p.kind === 'missing'
+        ? [t('Needs photo'), formatDistance(p.distance_m), p.site_type || p.qid]
+        : [p.site_type || t('place'), `${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}`];
+
       btn.innerHTML = `
         ${thumb}
         <span class="place-item-body">
           <strong>${escapeHtml(p.site_name)}</strong>
-          <small>${escapeHtml(p.site_type || t('place'))} · ${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}</small>
+          <small>${escapeHtml(subParts.filter(Boolean).join(' · '))}</small>
         </span>
       `;
       btn.addEventListener('click', () => {
+        activeMarkerKey = p.key;
         map.setView(p.marker.getLatLng(), Math.max(map.getZoom(), 16));
         p.marker.openPopup();
         placeList.querySelectorAll('.place-item').forEach((x) => x.classList.remove('active'));
@@ -173,15 +375,131 @@
       placeList.appendChild(btn);
     });
 
-    if (filtered.length === 1) {
-      map.setView(filtered[0].marker.getLatLng(), 14);
-    } else {
-      map.fitBounds(L.featureGroup(filtered.map((p) => p.marker)).getBounds().pad(0.2));
+    if (fit) {
+      if (filtered.length === 1) {
+        map.setView(filtered[0].marker.getLatLng(), 14);
+      } else {
+        map.fitBounds(L.featureGroup(filtered.map((p) => p.marker)).getBounds().pad(0.2));
+      }
     }
   }
 
-  mapSearch.addEventListener('input', renderPlaces);
-  renderPlaces();
+  function setActiveLayer(layer, { fit = false } = {}) {
+    activeLayer = layer;
+    layerPills.forEach((pill) => {
+      const selected = pill.dataset.layer === layer;
+      pill.classList.toggle('active', selected);
+      pill.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
+    renderPlaces({ fit });
+  }
+
+  async function searchNearby(lat, lon) {
+    const radius = Number(nearbyRadius.value) || 5000;
+    if (nearbyAbortController) nearbyAbortController.abort();
+    nearbyAbortController = new AbortController();
+
+    findNearbyBtn.disabled = true;
+    searchAreaBtn.disabled = true;
+    updateSearchOverlay(lat, lon, radius);
+    setStatus(t('Searching nearby Wikidata items without photos...'));
+
+    try {
+      const params = new URLSearchParams({
+        lat: lat.toFixed(6),
+        lon: lon.toFixed(6),
+        radius: String(radius),
+        limit: '30'
+      });
+      const response = await fetch(`/api/wikidata/nearby?${params.toString()}`, {
+        signal: nearbyAbortController.signal
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || t('Could not load nearby Wikidata items.'));
+      }
+
+      missingPlaces.forEach((p) => { if (map.hasLayer(p.marker)) map.removeLayer(p.marker); });
+      missingPlaces = (payload.places || []).map(buildMissingPlace);
+
+      const totalChecked = payload.total_checked || 0;
+      const missingCount = payload.missing_count || 0;
+      const radiusKm = (radius / 1000).toFixed(radius % 1000 === 0 ? 0 : 1);
+
+      if (missingPlaces.length) {
+        setStatus(
+          t('Found {missing} places needing photos within {radius} km (checked {checked} nearby Wikidata items).', {
+            missing: missingCount,
+            radius: radiusKm,
+            checked: totalChecked
+          }),
+          'ok'
+        );
+        if (activeLayer === 'published') {
+          setActiveLayer('all', { fit: false });
+        } else {
+          renderPlaces({ fit: false });
+        }
+        const boundsGroup = L.featureGroup([searchCircle, ...missingPlaces.map((p) => p.marker)]);
+        map.fitBounds(boundsGroup.getBounds().pad(0.12));
+      } else {
+        setStatus(
+          t('Every nearby Wikidata item checked ({checked}) within {radius} km already has a photo. Try widening the radius or moving the map.', {
+            checked: totalChecked,
+            radius: radiusKm
+          })
+        );
+        renderPlaces({ fit: false });
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      setStatus(err && err.message ? err.message : t('Could not load nearby Wikidata items.'), 'error');
+    } finally {
+      findNearbyBtn.disabled = false;
+      searchAreaBtn.disabled = false;
+    }
+  }
+
+  findNearbyBtn.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      setStatus(t('Location access is not available in this browser. Pan the map and click "Search this area".'), 'error');
+      return;
+    }
+    setStatus(t('Getting your location...'));
+    findNearbyBtn.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
+        map.setView([lat, lon], 14);
+        searchNearby(lat, lon);
+      },
+      () => {
+        findNearbyBtn.disabled = false;
+        setStatus(t('Could not get your location. Pan the map and click "Search this area".'), 'error');
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 }
+    );
+  });
+
+  searchAreaBtn.addEventListener('click', () => {
+    const center = map.getCenter();
+    searchNearby(center.lat, center.lng);
+  });
+
+  nearbyRadius.addEventListener('change', () => {
+    if (searchCircle) {
+      const center = searchCircle.getLatLng();
+      searchNearby(center.lat, center.lng);
+    }
+  });
+
+  layerPills.forEach((pill) => {
+    pill.addEventListener('click', () => setActiveLayer(pill.dataset.layer || 'all'));
+  });
+
+  mapSearch.addEventListener('input', () => renderPlaces({ fit: false }));
+  renderPlaces({ fit: true });
 </script>
 </body>
 </html>
