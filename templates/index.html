@@ -92,6 +92,14 @@
       <button type="button" id="cancelEditBtn" class="button small ghost">{{ t('Cancel edit') }}</button>
     </div>
 
+    <div id="autosaveBanner" class="autosave-banner" role="status" aria-live="polite" hidden>
+      <span id="autosaveBannerText"></span>
+      <span class="autosave-actions">
+        <button type="button" id="restoreAutosaveBtn" class="button small primary">{{ t('Restore draft') }}</button>
+        <button type="button" id="discardAutosaveBtn" class="button small secondary">{{ t('Discard') }}</button>
+      </span>
+    </div>
+
     <form id="submissionForm" enctype="multipart/form-data" novalidate>
       <div class="form-section">
         <div class="section-head">

@@ -7,6 +7,8 @@
   const DB_VERSION = 1;
   const QUEUE_STORE = "queue";
   const META_STORE = "meta";
+  const AUTOSAVE_DRAFT_KEY = "autosaveDraft";
+  const AUTOSAVE_PHOTOS_KEY = "autosavePhotos";
   const BASE_RETRY_MS = 2000;
   const MAX_RETRY_MS = 5 * 60 * 1000;
   const OFFLINE_PROBE_MS = 20000;
@@ -224,6 +226,94 @@
     try {
       await runStore(META_STORE, "readwrite", (store) => store.put({ key, value }));
     } catch (_) {}
+  }
+
+  async function deleteMetaValue(key) {
+    try {
+      await runStore(META_STORE, "readwrite", (store) => store.delete(key));
+    } catch (_) {}
+  }
+
+  // ---- In-progress form autosave ------------------------------------------
+  function normalizeAutosavePayload(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return {};
+    const next = {};
+    for (const [key, value] of Object.entries(payload)) {
+      if (key === "photo" || key === "client_id") continue;
+      if (value == null) {
+        next[key] = "";
+      } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        next[key] = String(value);
+      }
+    }
+    return next;
+  }
+
+  function normalizeAutosavePhotos(photosInput) {
+    return (Array.isArray(photosInput) ? photosInput : [])
+      .map((photo, index) => {
+        if (!photo || typeof photo !== "object") return null;
+        const blob = photo.blob || photo.file || photo;
+        if (!blob || typeof blob !== "object") return null;
+        return {
+          blob,
+          name: photo.name || blob.name || `photo-${index + 1}.jpg`,
+          type: photo.type || blob.type || "image/jpeg",
+          size: Number(photo.size || blob.size || 0),
+          lastModified: Number(photo.lastModified || blob.lastModified || Date.now())
+        };
+      })
+      .filter(Boolean);
+  }
+
+  async function getAutosaveDraft() {
+    const draftRow = await getMetaValue(AUTOSAVE_DRAFT_KEY);
+    const photosRow = await getMetaValue(AUTOSAVE_PHOTOS_KEY);
+    const draft = draftRow && typeof draftRow === "object" && !Array.isArray(draftRow)
+      ? draftRow
+      : null;
+    const photoRecord = photosRow && typeof photosRow === "object" && !Array.isArray(photosRow)
+      ? photosRow
+      : null;
+    const payload = normalizeAutosavePayload(draft && draft.payload);
+    const photos = normalizeAutosavePhotos(photoRecord && photoRecord.photos);
+    const metadata = draft && draft.metadata &&
+      typeof draft.metadata === "object" && !Array.isArray(draft.metadata)
+      ? { ...draft.metadata }
+      : {};
+    if (!Object.keys(payload).length && !photos.length) return null;
+    const savedAt = [draft && draft.savedAt, photoRecord && photoRecord.savedAt]
+      .filter((value) => typeof value === "string" && value)
+      .sort()
+      .pop() || "";
+    return { savedAt, payload, photos, metadata };
+  }
+
+  async function saveAutosaveDraft(input) {
+    if (!input || typeof input !== "object") return null;
+    const savedAt = nowIso();
+    const payload = normalizeAutosavePayload(input.payload);
+    const metadata = input.metadata &&
+      typeof input.metadata === "object" && !Array.isArray(input.metadata)
+      ? { ...input.metadata }
+      : {};
+    const record = { savedAt, payload, metadata };
+    if (Array.isArray(input.photos)) {
+      const photos = normalizeAutosavePhotos(input.photos);
+      if (photos.length) {
+        await setMetaValue(AUTOSAVE_PHOTOS_KEY, { savedAt, photos });
+      } else {
+        await deleteMetaValue(AUTOSAVE_PHOTOS_KEY);
+      }
+      record.photos = photos;
+    }
+    await setMetaValue(AUTOSAVE_DRAFT_KEY, record);
+    return record;
+  }
+
+  async function clearAutosaveDraft() {
+    await deleteMetaValue(AUTOSAVE_DRAFT_KEY);
+    await deleteMetaValue(AUTOSAVE_PHOTOS_KEY);
   }
 
   // ---- Campaign cache / language -----------------------------------------
@@ -1472,6 +1562,9 @@
     loadCachedCampaigns,
     loadCachedCampaignsAsync,
     populateCampaignSelect,
+    getAutosaveDraft,
+    saveAutosaveDraft,
+    clearAutosaveDraft,
     getQueue,
     getQueueItem,
     putQueueItem,

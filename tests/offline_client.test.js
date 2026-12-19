@@ -1000,6 +1000,132 @@ test("status labels distinguish local, staged and published states", () => {
   );
 });
 
+test("autosave draft round-trips form state and selected photos", async () => {
+  resetQueue();
+  const photo = makePhoto("ab".repeat(20));
+  const statements = JSON.stringify([
+    { property: "P1082", property_label: "population", datatype: "quantity", value: "250000" }
+  ]);
+  const saved = await offline.saveAutosaveDraft({
+    payload: {
+      site_name: "Autosaved Place",
+      description: "Half-written description",
+      commons_category: "Monuments",
+      latitude: "6.45407",
+      longitude: "3.39467",
+      work_origin: "own",
+      authorship: "self",
+      license: "CC BY-SA 4.0",
+      statements,
+      qid: "Q42",
+      qid_confirmed: "1",
+      campaign_id: "camp-1"
+    },
+    photos: [photo],
+    metadata: {
+      selectedWd: {
+        qid: "Q42",
+        label: "Autosaved Place",
+        description: "Desc",
+        latitude: 6.4,
+        longitude: 3.3
+      },
+      descriptionAutofilled: "Half-written description",
+      campaignName: "Wiki Loves Monuments",
+      lastPhotoCoords: { latitude: 6.45407, longitude: 3.39467 }
+    }
+  });
+  assert.ok(saved.savedAt);
+  assert.equal(saved.photos.length, 1);
+  const draft = await offline.getAutosaveDraft();
+  assert.ok(draft.savedAt);
+  assert.equal(draft.payload.site_name, "Autosaved Place");
+  assert.equal(draft.payload.commons_category, "Monuments");
+  assert.equal(draft.payload.latitude, "6.45407");
+  assert.equal(draft.payload.longitude, "3.39467");
+  assert.equal(draft.payload.work_origin, "own");
+  assert.equal(draft.payload.license, "CC BY-SA 4.0");
+  assert.equal(draft.payload.qid, "Q42");
+  assert.equal(draft.payload.campaign_id, "camp-1");
+  assert.equal(draft.payload.statements, statements);
+  assert.deepEqual(draft.metadata.selectedWd, {
+    qid: "Q42",
+    label: "Autosaved Place",
+    description: "Desc",
+    latitude: 6.4,
+    longitude: 3.3
+  });
+  assert.equal(draft.metadata.descriptionAutofilled, "Half-written description");
+  assert.equal(draft.metadata.campaignName, "Wiki Loves Monuments");
+  assert.deepEqual(draft.metadata.lastPhotoCoords, { latitude: 6.45407, longitude: 3.39467 });
+  assert.equal(draft.photos.length, 1);
+  assert.equal(draft.photos[0].name, photo.name);
+  assert.equal(draft.photos[0].type, "image/jpeg");
+  assert.equal(draft.photos[0].size, photo.size);
+  assert.equal(draft.photos[0].blob instanceof Blob, true);
+  assert.equal(await draft.photos[0].blob.text(), await photo.blob.text());
+  assert.equal((await offline.getQueue()).length, 0);
+});
+
+test("autosave updates preserve photos until replaced and clear independently of the queue", async () => {
+  resetQueue();
+  const queued = await enqueue("client-keep", "Queued Place", makePhoto("c".repeat(40)));
+  const firstPhoto = makePhoto("1".repeat(40));
+  await offline.saveAutosaveDraft({
+    payload: basePayload("Draft One"),
+    photos: [firstPhoto],
+    metadata: { selectedWd: null, descriptionAutofilled: null, campaignName: "" }
+  });
+
+  // A text-only autosave keeps the previously stored photo blobs.
+  await offline.saveAutosaveDraft({
+    payload: { ...basePayload("Draft Two"), description: "Updated description" },
+    metadata: { selectedWd: { qid: "Q7", label: "Draft Two" }, campaignName: "Campaign" }
+  });
+  let draft = await offline.getAutosaveDraft();
+  assert.equal(draft.payload.site_name, "Draft Two");
+  assert.equal(draft.metadata.campaignName, "Campaign");
+  assert.equal(draft.photos.length, 1);
+  assert.equal(draft.photos[0].name, firstPhoto.name);
+
+  // Passing an explicit empty photo list removes the stored photos.
+  await offline.saveAutosaveDraft({
+    payload: basePayload("Draft Two"),
+    photos: [],
+    metadata: { selectedWd: null, descriptionAutofilled: null, campaignName: "" }
+  });
+  draft = await offline.getAutosaveDraft();
+  assert.equal(draft.payload.site_name, "Draft Two");
+  assert.equal(draft.photos.length, 0);
+
+  // Re-add photos and clear the autosave; the queued contribution is untouched.
+  await offline.saveAutosaveDraft({
+    payload: basePayload("Draft Three"),
+    photos: [makePhoto("2".repeat(40))],
+    metadata: {}
+  });
+  assert.equal((await offline.getAutosaveDraft()).photos.length, 1);
+  await offline.clearAutosaveDraft();
+  assert.equal(await offline.getAutosaveDraft(), null);
+  const queue = await offline.getQueue();
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, queued.id);
+  assert.equal(queue[0].photos.length, 1);
+});
+
+test("autosave draft can hold selected photos before text is entered", async () => {
+  resetQueue();
+  const photo = makePhoto("9".repeat(40));
+  await offline.saveAutosaveDraft({ payload: {}, photos: [photo], metadata: {} });
+  const draft = await offline.getAutosaveDraft();
+  assert.ok(draft);
+  assert.deepEqual(draft.payload, {});
+  assert.equal(draft.photos.length, 1);
+  assert.equal(draft.photos[0].name, photo.name);
+  await offline.clearAutosaveDraft();
+  assert.equal(await offline.getAutosaveDraft(), null);
+});
+
 // ---- Runner -------------------------------------------------------------
 (async () => {
   let failed = 0;
