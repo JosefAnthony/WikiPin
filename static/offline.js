@@ -793,12 +793,15 @@
     container.innerHTML = sorted.map(queueCardHtml).join("");
     const pending = pendingPhotoCount(sorted);
     const pendingItems = sorted.filter((record) => isPendingStatus(record.status)).length;
+    const pendingText = pending > 0
+      ? (pending === 1
+          ? translate("1 photograph pending upload")
+          : translate("{count} photographs pending upload", { count: pending }))
+      : "";
     const summary = document.getElementById("pendingUploadSummary");
     if (summary) {
       if (pending > 0) {
-        summary.textContent = pending === 1
-          ? translate("1 photograph pending upload")
-          : translate("{count} photographs pending upload", { count: pending });
+        summary.textContent = pendingText;
         summary.dataset.pendingItems = String(pendingItems);
         summary.classList.add("has-pending");
       } else {
@@ -806,6 +809,13 @@
         summary.dataset.pendingItems = "0";
         summary.classList.remove("has-pending");
       }
+    }
+    const mobileBadge = document.getElementById("mobilePendingBadge");
+    if (mobileBadge) {
+      mobileBadge.hidden = pending === 0;
+      mobileBadge.textContent = pendingText;
+      if (pending > 0) mobileBadge.dataset.pendingItems = String(pendingItems);
+      else delete mobileBadge.dataset.pendingItems;
     }
     updateIndicator();
   }

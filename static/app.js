@@ -1,5 +1,8 @@
 ﻿const $ = (selector, root = document) => root.querySelector(selector);
 const config = window.TM_CONFIG || {};
+const INSTALL_HINT_STORAGE_KEY = "wikipin.installHintDismissed";
+let deferredInstallPrompt = null;
+let installPromptBound = false;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({
@@ -85,6 +88,98 @@ function isOfflineMode() {
   const api = offlineApi();
   if (api && typeof api.isOnline === "function") return !api.isOnline();
   return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+// ---- PWA install prompt --------------------------------------------------
+function isStandaloneMode() {
+  try {
+    if (window.matchMedia) {
+      if (window.matchMedia("(display-mode: standalone)").matches) return true;
+      if (window.matchMedia("(display-mode: fullscreen)").matches) return true;
+      if (window.matchMedia("(display-mode: minimal-ui)").matches) return true;
+    }
+  } catch (_) {}
+  return window.navigator.standalone === true;
+}
+
+function isIosDevice() {
+  const nav = window.navigator || {};
+  const ua = nav.userAgent || "";
+  const touchMac = nav.platform === "MacIntel" && nav.maxTouchPoints > 1;
+  return /iPad|iPhone|iPod/.test(ua) || touchMac;
+}
+
+function installHintDismissed() {
+  try {
+    return window.localStorage.getItem(INSTALL_HINT_STORAGE_KEY) === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function setInstallHintDismissed() {
+  try {
+    window.localStorage.setItem(INSTALL_HINT_STORAGE_KEY, "1");
+  } catch (_) {}
+}
+
+function updateInstallUi({ revealHint = false } = {}) {
+  const button = $("#installAppBtn");
+  const hint = $("#installHint");
+  if (!button || !hint) return;
+  if (isStandaloneMode()) {
+    button.hidden = true;
+    hint.hidden = true;
+    return;
+  }
+  const ios = isIosDevice();
+  button.hidden = !(deferredInstallPrompt || ios);
+  if (ios) {
+    hint.hidden = !(revealHint || !installHintDismissed());
+  } else {
+    hint.hidden = true;
+  }
+}
+
+async function handleInstallClick() {
+  if (isStandaloneMode()) return;
+  if (deferredInstallPrompt) {
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      promptEvent.prompt();
+      await promptEvent.userChoice;
+    } catch (_) {}
+    updateInstallUi();
+    return;
+  }
+  if (isIosDevice()) updateInstallUi({ revealHint: true });
+}
+
+function initInstallPrompt() {
+  if (installPromptBound) return;
+  installPromptBound = true;
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    updateInstallUi();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    const hint = $("#installHint");
+    if (hint) hint.hidden = true;
+    updateInstallUi();
+    toast(t("WikiPin installed on this device."), "success");
+  });
+  $("#installAppBtn")?.addEventListener("click", () => {
+    handleInstallClick();
+  });
+  $("#dismissInstallHintBtn")?.addEventListener("click", () => {
+    setInstallHintDismissed();
+    const hint = $("#installHint");
+    if (hint) hint.hidden = true;
+  });
+  updateInstallUi();
 }
 
 // ---- Steps ---------------------------------------------------------------
@@ -2718,6 +2813,7 @@ function bindEvents() {
 
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
+  initInstallPrompt();
   syncReleaseRightsUi();
   syncSiteTypeUi();
   refreshAuth();

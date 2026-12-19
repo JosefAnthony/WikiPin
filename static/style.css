@@ -34,7 +34,12 @@ a { color: var(--brand-dark); }
 img { max-width: 100%; }
 h1, h2, h3 { letter-spacing: -.01em; }
 
-.wrap { max-width: 940px; margin: 0 auto; padding: 0 20px; }
+.wrap {
+  max-width: 940px;
+  margin: 0 auto;
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+}
 
 .visually-hidden {
   position: absolute !important;
@@ -51,6 +56,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
   position: sticky;
   top: 0;
   z-index: 1000;
+  padding-top: env(safe-area-inset-top, 0px);
   background: rgba(255, 255, 255, .95);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
@@ -93,13 +99,23 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .navlink-muted { color: var(--muted); padding: 7px 9px; }
 .navlink-button { background: var(--brand); color: #fff; }
 .navlink-button:hover { background: var(--brand-dark); color: #fff; }
+.install-app-btn {
+  border: 1px solid #cfe2f3;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.2;
+}
+.install-app-btn:hover { background: #dcecfb; color: var(--brand-dark); }
+.install-app-btn[hidden] { display: none; }
 
 .language-switcher { display: flex; align-items: center; margin: 0 2px; }
 .language-switcher select {
   width: auto;
   margin: 0;
   padding: 6px 24px 6px 9px;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   color: #364556;
   background: #fff;
@@ -190,7 +206,7 @@ summary:focus-visible,
 @keyframes wmt-spin { to { transform: rotate(360deg); } }
 
 /* Page intro */
-.page-main { padding: 28px 0 64px; }
+.page-main { padding: 28px 0 calc(64px + env(safe-area-inset-bottom, 0px)); }
 
 .page-title { margin-bottom: 20px; }
 .eyebrow {
@@ -292,6 +308,31 @@ summary:focus-visible,
   flex: 0 0 auto;
 }
 .autosave-banner .button { flex: 0 0 auto; }
+.install-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #b9d5ef;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.install-hint[hidden] { display: none; }
+.install-hint-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.install-hint-copy strong { font-size: 14px; }
+.install-hint-copy span { color: #2e4d68; }
+.install-hint .button { flex: 0 0 auto; }
 .card-header { margin-bottom: 14px; }
 .card-header h2 { margin: 0 0 4px; font-size: 1.3rem; }
 .card-header p { margin: 0; font-size: 13.5px; }
@@ -381,7 +422,7 @@ input, select, textarea {
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
   background: #fff;
   color: var(--ink);
   transition: border-color .15s ease, box-shadow .15s ease;
@@ -774,6 +815,24 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
   border-top: 1px solid #e8eef4;
 }
 .form-actions .small-note { margin: 0; }
+.mobile-pending-badge {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border: 1px solid #cfe2f3;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-decoration: none;
+  text-align: center;
+}
+.mobile-pending-badge:hover { background: #dcecfb; }
+.mobile-pending-badge[hidden] { display: none !important; }
 .form-message { margin: 10px 0 0; font-weight: 700; font-size: 13.5px; min-height: 1.2em; }
 .form-message.error { color: #a1261d; }
 .form-message.success { color: var(--ok); }
@@ -895,8 +954,8 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
 /* Toast / modal */
 .toast-area {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: max(18px, env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   z-index: 1200;
   display: flex;
   flex-direction: column;
@@ -1492,19 +1551,40 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
 }
 
 @media (max-width: 640px) {
-  .wrap { padding: 0 15px; }
+  .wrap {
+    padding-left: max(15px, env(safe-area-inset-left, 0px));
+    padding-right: max(15px, env(safe-area-inset-right, 0px));
+  }
   .header-inner { min-height: 58px; padding-top: 7px; padding-bottom: 7px; }
   .navlink { padding: 7px 9px; font-size: 13px; }
-  .page-main { padding: 20px 0 48px; }
+  .page-main { padding: 20px 0 calc(48px + env(safe-area-inset-bottom, 0px)); }
   .card, .form-card, .contributions-card { padding: 18px 15px; }
+  .install-hint { align-items: flex-start; }
+  .install-hint .button { width: 100%; }
   .stepper { grid-template-columns: 1fr; }
   .grid { grid-template-columns: 1fr; gap: 0; }
   .search-row { flex-direction: column; }
   .search-row .button { width: 100%; }
   .location-actions { width: 100%; }
   .location-actions .button { flex: 1; }
-  .form-actions { flex-direction: column; align-items: stretch; }
-  .form-actions .button.primary { width: 100%; }
+  .form-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 850;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    margin: 18px -15px 0;
+    padding: 10px 15px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--line);
+    background: rgba(255, 255, 255, .96);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 -4px 16px rgba(16, 24, 40, .08);
+  }
+  .form-actions .button.primary { flex: 1 1 auto; width: auto; min-height: 44px; }
+  .form-actions .small-note { display: none; }
+  .mobile-pending-badge { display: inline-flex; min-height: 36px; }
+  .mobile-pending-badge[hidden] { display: none !important; }
   .statement-row { grid-template-columns: 1fr; }
   .statement-remove { justify-self: start; }
   .saved-item { flex-direction: column; }
@@ -1521,4 +1601,10 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
   .offline-facts { grid-template-columns: 1fr; }
   .offline-actions { width: 100%; }
   .offline-actions .button { flex: 1; }
+  .toast-area {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
 }

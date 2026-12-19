@@ -1126,6 +1126,81 @@ test("autosave draft can hold selected photos before text is entered", async () 
   assert.equal(await offline.getAutosaveDraft(), null);
 });
 
+test("rendering the queue updates the mobile pending upload badge", () => {
+  resetQueue();
+  function fakeElement() {
+    const classes = new Set();
+    return {
+      hidden: false,
+      textContent: "",
+      innerHTML: "",
+      dataset: {},
+      disabled: false,
+      classList: {
+        add: (name) => classes.add(name),
+        remove: (name) => classes.delete(name),
+        toggle: (name, force) => {
+          if (force) classes.add(name);
+          else classes.delete(name);
+        },
+        contains: (name) => classes.has(name)
+      },
+      setAttribute() {}
+    };
+  }
+  const elements = {
+    offlineQueueList: fakeElement(),
+    offlineQueueEmpty: fakeElement(),
+    pendingUploadSummary: fakeElement(),
+    mobilePendingBadge: fakeElement(),
+    offlineIndicator: fakeElement(),
+    offlineIndicatorText: fakeElement(),
+    syncNowBtn: fakeElement(),
+    offlineHelp: fakeElement()
+  };
+  const previousDocument = global.document;
+  global.document = {
+    getElementById: (id) => elements[id] || null
+  };
+  try {
+    const pending = {
+      id: "badge-pending",
+      status: "pending",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      payload: basePayload("Badge Place"),
+      photos: [makePhoto("6".repeat(40)), makePhoto("7".repeat(40))]
+    };
+
+    offline.renderQueue([pending]);
+    assert.match(elements.offlineQueueList.innerHTML, /Badge Place/);
+    assert.equal(elements.mobilePendingBadge.hidden, false);
+    assert.equal(elements.mobilePendingBadge.textContent, "2 photographs pending upload");
+    assert.equal(elements.mobilePendingBadge.dataset.pendingItems, "1");
+    assert.equal(elements.pendingUploadSummary.textContent, "2 photographs pending upload");
+    assert.equal(elements.pendingUploadSummary.dataset.pendingItems, "1");
+
+    offline.renderQueue([{ ...pending, status: "published" }]);
+    assert.equal(elements.mobilePendingBadge.hidden, true);
+    assert.equal(elements.mobilePendingBadge.textContent, "");
+    assert.equal("pendingItems" in elements.mobilePendingBadge.dataset, false);
+    assert.equal(elements.pendingUploadSummary.textContent, "No pending uploads");
+    assert.equal(elements.pendingUploadSummary.dataset.pendingItems, "0");
+
+    offline.renderQueue([pending, { ...pending, id: "badge-done", status: "published" }]);
+    assert.equal(elements.mobilePendingBadge.hidden, false);
+    assert.equal(elements.mobilePendingBadge.textContent, "2 photographs pending upload");
+    assert.equal(elements.mobilePendingBadge.dataset.pendingItems, "1");
+
+    offline.renderQueue([]);
+    assert.equal(elements.mobilePendingBadge.hidden, true);
+    assert.equal(elements.mobilePendingBadge.textContent, "");
+  } finally {
+    if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+  }
+});
+
 // ---- Runner -------------------------------------------------------------
 (async () => {
   let failed = 0;
