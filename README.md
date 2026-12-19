@@ -225,3 +225,17 @@ link, an Apple touch icon, and PNG favicons.
 - The service worker precaches the PNG icons and Apple touch icon alongside the
   SVG icon, manifest, styles, scripts, and home page so installed launches
   stay complete offline.
+
+### Camera, gallery, and HEIC photos
+
+The photo step offers two separate controls. **Take photo** uses
+`capture="environment"` so phones open the rear camera directly, while
+**Choose from gallery** opens the photo library with multi-select enabled.
+Dragging and dropping photos onto the picker still works on desktop, and the
+selected-photo list, duplicate checks, offline queue and autosave behave the
+same regardless of which control was used.
+
+The gallery and camera inputs request JPG, PNG, or WebP. On iPhone, Safari
+normally converts HEIC photos to JPEG when they are selected. If a HEIC or
+HEIF file is still returned, WikiPin shows a clear message explaining how to
+export it as JPG before uploading instead of silently dropping it.

@@ -532,8 +532,10 @@ function resetPhotoUi() {
   if (photoBtn) photoBtn.disabled = true;
   const dropzone = $("#photoDropzone");
   if (dropzone) dropzone.classList.remove("has-file", "drag-over");
-  const input = $("#photo");
-  if (input) input.value = "";
+  const photoInputs = [$("#photoCamera"), $("#photoGallery")];
+  photoInputs.forEach((input) => {
+    if (input) input.value = "";
+  });
   renderPhotoList();
 }
 
@@ -553,6 +555,11 @@ function addPhotos(files) {
   const newEntries = [];
   for (const file of incoming) {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const mime = (file.type || "").toLowerCase();
+    if (["heic", "heif"].includes(ext) || ["image/heic", "image/heif"].includes(mime)) {
+      toast(t('"{name}" is a HEIC/HEIF photo. Export it as JPG before uploading.', { name: file.name }), "error");
+      continue;
+    }
     if (!allowed.includes(ext)) {
       toast(t('"{name}" is not JPG, JPEG, PNG or WEBP.', { name: file.name }), "error");
       continue;
@@ -1737,18 +1744,19 @@ function validateSubmissionForm(form, { offline = false } = {}) {
   const rights = releaseRightsState();
   const qid = $("#qid")?.value.trim();
   const newItem = Boolean($("#newItemConfirmed")?.checked);
+  const photoField = $("#photoDropzone") || $("#photoGallery") || $("#photoCamera");
 
   if (!offline && !isSignedIn()) errors.push({ message: t("Sign in with Wikimedia before saving."), field: null });
   if (!selectedPhotos.length) {
-    errors.push({ message: t("Choose at least one photo."), field: $("#photo") });
+    errors.push({ message: t("Choose at least one photo."), field: photoField });
   } else if (!offline && selectedPhotos.some((p) => p.status === "checking")) {
-    errors.push({ message: t("Still checking the photos for duplicates. Please wait a moment."), field: $("#photo") });
+    errors.push({ message: t("Still checking the photos for duplicates. Please wait a moment."), field: photoField });
   } else {
     const badPhoto = selectedPhotos.find((p) => p.status === "duplicate");
     if (badPhoto) {
       errors.push({
         message: t('"{name}" is a duplicate image. Please remove it or choose a different photo.', { name: badPhoto.file.name }),
-        field: $("#photo")
+        field: photoField
       });
     }
   }
@@ -2610,15 +2618,23 @@ async function handleCancelClick(btn) {
 
 // ---- Wire up -------------------------------------------------------------
 function bindEvents() {
-  const input = $("#photo");
+  const cameraInput = $("#photoCamera");
+  const galleryInput = $("#photoGallery");
   const dropzone = $("#photoDropzone");
 
-  if (input) {
+  [cameraInput, galleryInput].forEach((input) => {
+    if (!input) return;
     input.addEventListener("change", () => {
       addPhotos(Array.from(input.files || []));
       input.value = "";
     });
-  }
+  });
+  $("#takePhotoBtn")?.addEventListener("click", () => {
+    if (cameraInput) cameraInput.click();
+  });
+  $("#choosePhotosBtn")?.addEventListener("click", () => {
+    if (galleryInput) galleryInput.click();
+  });
 
   if (dropzone) {
     ["dragenter", "dragover"].forEach((eventName) => {
@@ -2635,6 +2651,10 @@ function bindEvents() {
     });
     dropzone.addEventListener("drop", (e) => {
       addPhotos(Array.from(e.dataTransfer?.files || []));
+    });
+    dropzone.addEventListener("click", (e) => {
+      if (e.target.closest("button, input")) return;
+      if (galleryInput) galleryInput.click();
     });
   }
 

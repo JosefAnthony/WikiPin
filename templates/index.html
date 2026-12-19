@@ -117,8 +117,9 @@
           </div>
         </div>
 
-        <input class="visually-hidden" id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required>
-        <label class="dropzone" id="photoDropzone" for="photo">
+        <div class="dropzone" id="photoDropzone" role="group" aria-labelledby="photoPickerTitle" aria-describedby="photoPickerHelp" tabindex="-1">
+          <input class="visually-hidden" id="photoCamera" name="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+          <input class="visually-hidden" id="photoGallery" name="photo" type="file" accept="image/jpeg,image/png,image/webp" multiple>
           <span class="dropzone-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 16.5V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10.5"/>
@@ -126,9 +127,14 @@
               <circle cx="9" cy="8.5" r="1.4" fill="currentColor" stroke="none"/>
             </svg>
           </span>
-          <span class="dropzone-title">{{ t('Add photos') }}</span>
+          <span class="dropzone-title" id="photoPickerTitle">{{ t('Add photos') }}</span>
           <span class="dropzone-sub" id="photoFileName">{{ t('JPG, PNG or WEBP · up to 10 photos · 20 MB each') }}</span>
-        </label>
+          <span class="photo-picker-actions">
+            <button type="button" id="takePhotoBtn" class="button small primary">{{ t('Take photo') }}</button>
+            <button type="button" id="choosePhotosBtn" class="button small secondary">{{ t('Choose from gallery') }}</button>
+          </span>
+        </div>
+        <p id="photoPickerHelp" class="muted small-note photo-picker-note">{{ t('iPhone HEIC photos are converted to JPEG automatically. If a file is still HEIC, export it as JPG first.') }}</p>
 
         <div id="preview" class="photo-list" aria-live="polite" hidden></div>
 

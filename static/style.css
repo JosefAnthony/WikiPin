@@ -513,6 +513,7 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
 .dropzone:hover, .dropzone.drag-over { border-color: var(--brand); background: #f1f8ff; }
 .dropzone.has-file {
   flex-direction: row;
+  flex-wrap: wrap;
   justify-content: flex-start;
   gap: 8px;
   width: fit-content;
@@ -545,6 +546,16 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
 .dropzone-icon svg { width: 21px; height: 21px; }
 .dropzone-title { font-size: 14px; font-weight: 650; color: var(--ink); }
 .dropzone-sub { font-size: 12px; font-weight: 500; color: var(--muted); word-break: break-word; }
+.photo-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.photo-picker-actions .button { min-height: 40px; }
+.photo-picker-note { margin: -4px 0 12px; }
+.dropzone.has-file .photo-picker-actions { margin-top: 0; }
 
 .photo-preview {
   display: flex;
@@ -1719,6 +1730,9 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
   .search-row .button { width: 100%; }
   .location-actions { width: 100%; }
   .location-actions .button { flex: 1; }
+  .photo-picker-actions { width: 100%; }
+  .photo-picker-actions .button { flex: 1 1 140px; min-height: 44px; }
+  .dropzone.has-file { width: 100%; }
   .form-actions {
     position: sticky;
     bottom: 0;
