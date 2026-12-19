@@ -87,6 +87,11 @@
       <div class="step-card" data-step="2"><b>2</b><span>{{ t('Place & location') }}</span></div>
     </div>
 
+    <div id="editingBanner" class="editing-banner" role="status" hidden>
+      <span id="editingBannerText">{{ t('Editing a contribution saved on this device. Saving replaces the queued contribution and its pending upload.') }}</span>
+      <button type="button" id="cancelEditBtn" class="button small ghost">{{ t('Cancel edit') }}</button>
+    </div>
+
     <form id="submissionForm" enctype="multipart/form-data" novalidate>
       <div class="form-section">
         <div class="section-head">

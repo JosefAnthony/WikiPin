@@ -247,6 +247,27 @@ summary:focus-visible,
   padding: 22px;
 }
 .form-card { margin-bottom: 22px; }
+.form-card.is-editing {
+  border-color: #b9d5ef;
+  box-shadow: 0 0 0 2px rgba(37, 99, 166, .08), 0 4px 14px rgba(16, 24, 40, .04);
+}
+.editing-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+  padding: 11px 14px;
+  border: 1px solid #b9d5ef;
+  border-radius: 11px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.editing-banner[hidden] { display: none; }
+.editing-banner .button { flex: 0 0 auto; }
 .card-header { margin-bottom: 14px; }
 .card-header h2 { margin: 0 0 4px; font-size: 1.3rem; }
 .card-header p { margin: 0; font-size: 13.5px; }
@@ -1092,6 +1113,9 @@ input[type="checkbox"], input[type="radio"] { width: auto; margin: 0; accent-col
 .statement-readonly-value small { display: block; margin-top: 3px; color: var(--muted); }
 .statement-row.is-existing { border-left: 3px solid #b8d5c4; }
 .statement-row.is-removed { display: none; }
+.statement-row.statement-row-removal { border-left: 3px solid #e3a5a0; background: #fff8f7; }
+.statement-removal-note { align-self: end; padding-bottom: 9px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.statement-restore { align-self: end; margin-bottom: 1px; }
 .statement-value-field .typeahead { margin-top: 0; }
 .statement-lang-row { display: flex; gap: 6px; }
 .statement-lang-row input:first-child { flex: 1; min-width: 0; }

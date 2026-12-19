@@ -234,6 +234,349 @@ test("queue stores photos, metadata and prevents local duplicates", async () => 
   assert.equal((await offline.getQueue()).length, 1);
 });
 
+test("editing a queued contribution updates it in place under the same client id", async () => {
+  resetQueue();
+  const original = await enqueue("client-edit", "Original Place", makePhoto("c".repeat(40)));
+  const updatedPayload = {
+    ...basePayload("Updated Place"),
+    campaign_id: "camp-1",
+    latitude: "7.123456",
+    longitude: "3.654321",
+    statements: JSON.stringify([
+      { property: "P1082", property_label: "population", datatype: "quantity", value: "250000" }
+    ])
+  };
+  const updated = await offline.updateContribution("client-edit", {
+    payload: updatedPayload,
+    photos: [makePhoto("d".repeat(40)), makePhoto("e".repeat(40))],
+    campaignName: "Wiki Loves Monuments"
+  });
+  assert.equal(updated.id, "client-edit");
+  assert.equal(updated.clientId, "client-edit");
+  assert.equal(updated.createdAt, original.createdAt);
+  assert.equal(updated.payload.client_id, "client-edit");
+  assert.equal(updated.payload.site_name, "Updated Place");
+  assert.equal(updated.payload.campaign_id, "camp-1");
+  assert.equal(updated.payload.latitude, "7.123456");
+  assert.equal(updated.payload.statements, updatedPayload.statements);
+  assert.equal(updated.campaignName, "Wiki Loves Monuments");
+  assert.equal(updated.status, "pending");
+  assert.equal(updated.dirty, false);
+  assert.equal(updated.photos.length, 2);
+  assert.equal(updated.photos[0].sha1, "d".repeat(40));
+  assert.equal(updated.photos[0].blob instanceof Blob, true);
+  const queue = await offline.getQueue();
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, "client-edit");
+  assert.equal(queue[0].payload.site_name, "Updated Place");
+  assert.equal(queue[0].photos[0].sha1, "d".repeat(40));
+
+  await assert.rejects(
+    () => offline.updateContribution("missing-id", {
+      payload: basePayload("Missing"),
+      photos: [makePhoto("f".repeat(40))]
+    }),
+    /no longer on this device/i
+  );
+});
+
+test("editing a queued contribution rejects photos queued on another item but keeps its own", async () => {
+  resetQueue();
+  await enqueue("client-a", "Place A", makePhoto("1".repeat(40)));
+  const bPhoto = makePhoto("2".repeat(40));
+  await enqueue("client-b", "Place B", bPhoto);
+
+  await assert.rejects(
+    () => offline.updateContribution("client-b", {
+      payload: basePayload("Place B changed"),
+      photos: [makePhoto("1".repeat(40))]
+    }),
+    (err) => err && err.code === "duplicate_local"
+  );
+  let b = await offline.getQueueItem("client-b");
+  assert.equal(b.payload.site_name, "Place B");
+  assert.equal(b.photos[0].sha1, "2".repeat(40));
+
+  const updated = await offline.updateContribution("client-b", {
+    payload: basePayload("Place B changed"),
+    photos: [bPhoto],
+    campaignName: "Campaign 2"
+  });
+  assert.equal(updated.payload.site_name, "Place B changed");
+  assert.equal(updated.photos[0].sha1, "2".repeat(40));
+  assert.equal(updated.campaignName, "Campaign 2");
+});
+
+test("published, staged and syncing records cannot be edited", async () => {
+  resetQueue();
+  assert.equal(offline.canEditRecord({ status: "pending" }), true);
+  assert.equal(offline.canEditRecord({ status: "retry" }), true);
+  assert.equal(offline.canEditRecord({ status: "failed" }), true);
+  assert.equal(offline.canEditRecord({ status: "needs_auth" }), true);
+  assert.equal(offline.canEditRecord({ status: "staged" }), false);
+  assert.equal(offline.canEditRecord({ status: "published" }), false);
+  assert.equal(offline.canEditRecord({ status: "syncing" }), false);
+  assert.equal(offline.canEditRecord({ status: "retry", commonsFile: "Locked.jpg" }), false);
+  assert.equal(offline.canEditRecord({ status: "retry", serverStatus: "PARTIAL_COMMONS" }), false);
+  assert.equal(offline.canEditRecord({ status: "retry", serverStatus: "PUBLISHED" }), false);
+  assert.equal(offline.canEditRecord(null), false);
+
+  await enqueue("client-locked", "Locked", makePhoto("9".repeat(40)));
+  const queued = await offline.getQueueItem("client-locked");
+  await offline.putQueueItem({ ...queued, status: "staged", serverStatus: "PENDING_LIVE_WRITE" });
+  assert.equal(await offline.beginEdit("client-locked"), null);
+  assert.equal(offline.isEditing("client-locked"), false);
+  await assert.rejects(
+    () => offline.updateContribution("client-locked", {
+      payload: basePayload("Nope"),
+      photos: [makePhoto("8".repeat(40))]
+    }),
+    /can no longer be edited/i
+  );
+
+  const lockedStates = [
+    { status: "published", serverStatus: "PUBLISHED", commonsFile: "Locked.jpg" },
+    { status: "retry", serverStatus: "PARTIAL_COMMONS", commonsFile: "Partial.jpg" },
+    { status: "syncing" },
+    { status: "retry", commonsFile: "Done.jpg" }
+  ];
+  for (const locked of lockedStates) {
+    await offline.putQueueItem({ ...queued, ...locked });
+    assert.equal(await offline.beginEdit("client-locked"), null);
+    await assert.rejects(
+      () => offline.updateContribution("client-locked", {
+        payload: basePayload("Nope"),
+        photos: [makePhoto("7".repeat(40))]
+      }),
+      /can no longer be edited/i
+    );
+  }
+});
+
+test("editing a queued item replaces its server draft before publishing", async () => {
+  resetQueue();
+  await enqueue("client-dirty", "Place One", makePhoto("3".repeat(40)));
+  let item = await offline.getQueueItem("client-dirty");
+  await offline.putQueueItem({
+    ...item,
+    serverId: "sid-old",
+    serverStatus: "SAVED",
+    qid: "Q1"
+  });
+
+  assert.equal((await offline.beginEdit("client-dirty")).id, "client-dirty");
+  assert.equal(offline.isEditing("client-dirty"), true);
+  const editedPayload = {
+    ...basePayload("Place One Edited"),
+    qid: "Q2",
+    qid_confirmed: "1",
+    campaign_id: "camp-9",
+    latitude: "6.500000",
+    statements: JSON.stringify([
+      { property: "P1082", property_label: "population", datatype: "quantity", value: "123" }
+    ])
+  };
+  const updated = await offline.updateContribution("client-dirty", {
+    payload: editedPayload,
+    photos: [makePhoto("4".repeat(40))],
+    campaignName: "Edited Campaign"
+  });
+  assert.equal(updated.dirty, true);
+  assert.equal(updated.serverId, "sid-old");
+  assert.equal(updated.qid, "Q2");
+  assert.equal(updated.status, "pending");
+  offline.endEdit("client-dirty");
+  assert.equal(offline.isEditing("client-dirty"), false);
+
+  const order = [];
+  const created = [];
+  fetchHandler = async (call) => {
+    if (call.method === "DELETE" && call.url === "/api/submissions/sid-old") {
+      order.push("delete:sid-old");
+      return jsonResponse(200, { ok: true });
+    }
+    if (call.method === "GET" && call.url === "/api/submissions/lookup?client_id=client-dirty") {
+      order.push("lookup:client-dirty");
+      return jsonResponse(404, { error: "Submission not found." });
+    }
+    if (call.method === "POST" && call.url === "/api/submissions") {
+      const form = call.options.body;
+      const entry = {
+        clientId: form.get("client_id"),
+        siteName: form.get("site_name"),
+        latitude: form.get("latitude"),
+        qid: form.get("qid"),
+        campaignId: form.get("campaign_id"),
+        statements: form.get("statements"),
+        photos: form.getAll("photo").length
+      };
+      created.push(entry);
+      order.push("create:client-dirty");
+      return jsonResponse(200, {
+        ok: true,
+        submission: {
+          id: "sid-new",
+          client_id: entry.clientId,
+          site_name: entry.siteName,
+          combined_status: "SAVED",
+          qid: entry.qid,
+          commons_file: null,
+          photos: []
+        }
+      });
+    }
+    if (call.method === "POST" && call.url === "/api/submissions/sid-new/publish") {
+      order.push("publish:sid-new");
+      return jsonResponse(200, {
+        ok: true,
+        qid: "Q77",
+        commons_file: "Edited.jpg",
+        submission: {
+          id: "sid-new",
+          combined_status: "PUBLISHED",
+          qid: "Q77",
+          commons_file: "Edited.jpg",
+          photos: [{ commons_file: "Edited.jpg" }]
+        }
+      });
+    }
+    throw new Error(`Unexpected ${call.method} ${call.url}`);
+  };
+
+  const summary = await offline.syncPendingQueue({ manual: true });
+  assert.equal(summary.published, 1);
+  assert.deepEqual(order, [
+    "delete:sid-old",
+    "lookup:client-dirty",
+    "create:client-dirty",
+    "publish:sid-new"
+  ]);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].clientId, "client-dirty");
+  assert.equal(created[0].siteName, "Place One Edited");
+  assert.equal(created[0].latitude, "6.500000");
+  assert.equal(created[0].qid, "Q2");
+  assert.equal(created[0].campaignId, "camp-9");
+  assert.equal(created[0].statements, editedPayload.statements);
+  assert.equal(created[0].photos, 1);
+  item = await offline.getQueueItem("client-dirty");
+  assert.equal(item.status, "published");
+  assert.equal(item.serverId, "sid-new");
+  assert.equal(item.dirty, false);
+  assert.equal(item.qid, "Q77");
+});
+
+test("editing a queued item whose server draft disappeared recreates it", async () => {
+  resetQueue();
+  await enqueue("client-gone", "Gone", makePhoto("5".repeat(40)));
+  const queued = await offline.getQueueItem("client-gone");
+  await offline.putQueueItem({
+    ...queued,
+    serverId: "sid-gone",
+    serverStatus: "SAVED",
+    dirty: true
+  });
+  const order = [];
+  fetchHandler = async (call) => {
+    if (call.method === "DELETE" && call.url === "/api/submissions/sid-gone") {
+      order.push("delete:sid-gone");
+      return jsonResponse(404, { error: "Submission not found." });
+    }
+    if (call.method === "GET" && call.url === "/api/submissions/lookup?client_id=client-gone") {
+      order.push("lookup:client-gone");
+      return jsonResponse(404, { error: "Submission not found." });
+    }
+    if (call.method === "POST" && call.url === "/api/submissions") {
+      order.push("create:client-gone");
+      return jsonResponse(200, {
+        ok: true,
+        submission: { id: "sid-recreated", combined_status: "SAVED", qid: null, commons_file: null }
+      });
+    }
+    if (call.method === "POST" && call.url === "/api/submissions/sid-recreated/publish") {
+      order.push("publish:sid-recreated");
+      return jsonResponse(200, {
+        ok: true,
+        qid: "Q55",
+        commons_file: "Gone.jpg",
+        submission: {
+          id: "sid-recreated",
+          combined_status: "PUBLISHED",
+          qid: "Q55",
+          commons_file: "Gone.jpg"
+        }
+      });
+    }
+    throw new Error(`Unexpected ${call.method} ${call.url}`);
+  };
+  const summary = await offline.syncPendingQueue({ manual: true });
+  assert.equal(summary.published, 1);
+  assert.deepEqual(order, [
+    "delete:sid-gone",
+    "lookup:client-gone",
+    "create:client-gone",
+    "publish:sid-recreated"
+  ]);
+  const item = await offline.getQueueItem("client-gone");
+  assert.equal(item.status, "published");
+  assert.equal(item.serverId, "sid-recreated");
+  assert.equal(item.dirty, false);
+});
+
+test("a queued item open for editing is skipped until the edit ends", async () => {
+  resetQueue();
+  await enqueue("client-open", "Open", makePhoto("6".repeat(40)));
+  await enqueue("client-other", "Other", makePhoto("7".repeat(40)));
+  const opened = await offline.beginEdit("client-open");
+  assert.equal(opened.id, "client-open");
+  assert.equal(offline.isEditing("client-open"), true);
+
+  fetchHandler = async (call) => {
+    if (call.url.includes("client-open")) {
+      throw new Error(`Edited item must not sync: ${call.method} ${call.url}`);
+    }
+    if (call.method === "GET" && call.url === "/api/submissions/lookup?client_id=client-other") {
+      return jsonResponse(404, { error: "Submission not found." });
+    }
+    if (call.method === "POST" && call.url === "/api/submissions") {
+      return jsonResponse(200, {
+        ok: true,
+        submission: { id: "sid-other", combined_status: "SAVED", qid: null, commons_file: null }
+      });
+    }
+    if (call.method === "POST" && call.url === "/api/submissions/sid-other/publish") {
+      return jsonResponse(200, {
+        ok: true,
+        qid: "Q66",
+        commons_file: "Other.jpg",
+        submission: {
+          id: "sid-other",
+          combined_status: "PUBLISHED",
+          qid: "Q66",
+          commons_file: "Other.jpg"
+        }
+      });
+    }
+    throw new Error(`Unexpected ${call.method} ${call.url}`);
+  };
+
+  const summary = await offline.syncPendingQueue({ manual: true });
+  assert.equal(summary.processed, 1);
+  assert.equal(summary.published, 1);
+  assert.equal((await offline.getQueueItem("client-open")).status, "pending");
+  assert.equal((await offline.getQueueItem("client-other")).status, "published");
+
+  await offline.retryQueueItem("client-open");
+  await offline.removeQueueItem("client-open");
+  assert.equal((await offline.getQueueItem("client-open")).status, "pending");
+
+  scheduledTimers.length = 0;
+  offline.endEdit("client-open");
+  assert.equal(offline.isEditing("client-open"), false);
+  assert.equal(scheduledTimers.length, 1);
+  assert.equal(scheduledTimers[0].delay, 600);
+});
+
 test("campaigns are cached locally for offline selection", async () => {
   resetQueue();
   await offline.cacheCampaigns([

@@ -29,6 +29,10 @@
   let initialized = false;
   let previewUrls = [];
   let lastQueue = [];
+  // Queue items currently open in the edit form must not be synchronised
+  // behind the contributor's back. This is intentionally in-memory only: a
+  // reload abandons the edit and the item becomes syncable again.
+  const editingIds = new Set();
 
   function translate(text, variables) {
     if (typeof global.t === "function") return global.t(text, variables);
@@ -100,6 +104,23 @@
 
   function isCompletedStatus(status) {
     return COMPLETED_STATUSES.has(status);
+  }
+
+  function canEditRecord(record) {
+    if (!record) return false;
+    if (["syncing", "published", "staged"].includes(record.status)) return false;
+    if (record.commonsFile) return false;
+    if (
+      record.serverStatus === "PARTIAL_COMMONS" ||
+      record.serverStatus === "PUBLISHED"
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function isEditing(id) {
+    return Boolean(id) && editingIds.has(id);
   }
 
   function photoCount(record) {
@@ -390,15 +411,22 @@
     }
     const saveButton = typeof document !== "undefined" ? document.getElementById("saveBtn") : null;
     if (saveButton) {
+      const editing = saveButton.dataset.editing === "1";
       if (!online) {
         if (!saveButton.dataset.onlineLabel) {
-          saveButton.dataset.onlineLabel = saveButton.textContent || translate("Save draft");
+          saveButton.dataset.onlineLabel = editing
+            ? translate("Save draft")
+            : (saveButton.textContent || translate("Save draft"));
         }
         if (!saveButton.classList.contains("is-loading")) {
-          saveButton.textContent = translate("Save on this device");
+          saveButton.textContent = translate(editing ? "Update saved contribution" : "Save on this device");
         }
-      } else if (saveButton.dataset.onlineLabel && !saveButton.classList.contains("is-loading")) {
-        saveButton.textContent = saveButton.dataset.onlineLabel;
+      } else if (!saveButton.classList.contains("is-loading")) {
+        if (editing) {
+          saveButton.textContent = translate("Update saved contribution");
+        } else if (saveButton.dataset.onlineLabel) {
+          saveButton.textContent = saveButton.dataset.onlineLabel;
+        }
       }
     }
     updateIndicator();
@@ -501,7 +529,9 @@
   function scheduleRetryTimer() {
     clearRetryTimer();
     if (syncing) return;
-    const pending = lastQueue.filter((record) => isPendingStatus(record.status));
+    const pending = lastQueue.filter(
+      (record) => isPendingStatus(record.status) && !isEditing(record.id)
+    );
     if (!pending.length) return;
     if (!online) {
       scheduleOfflineProbe();
@@ -625,21 +655,26 @@
         </dl>
       </details>
     `;
-    const retryDisabled = syncing || !isOnline() ? " disabled" : "";
-    const removeDisabled = syncing && record.status === "syncing" ? " disabled" : "";
+    const editing = isEditing(record.id);
+    const editAllowed = canEditRecord(record);
+    const editDisabled = syncing || editing ? " disabled" : "";
+    const retryDisabled = syncing || !isOnline() || editing ? " disabled" : "";
+    const removeDisabled = (syncing && record.status === "syncing") || editing ? " disabled" : "";
+    const badgeLabel = editing ? translate("Editing on this device") : statusLabel(record);
     return `
       <article class="offline-queue-item ${escapeHtml(statusClass(record))}" data-queue-id="${escapeHtml(record.id)}">
         ${thumbs ? `<div class="offline-queue-thumbs">${thumbs}</div>` : ""}
         <div class="offline-queue-body">
           <div class="offline-queue-head">
             <strong>${escapeHtml(payload.site_name || translate("Untitled contribution"))}</strong>
-            <span class="offline-status-badge">${escapeHtml(statusLabel(record))}</span>
+            <span class="offline-status-badge">${escapeHtml(badgeLabel)}</span>
           </div>
           <p class="muted small-note offline-queue-meta">${escapeHtml(metaParts.join(" · "))}</p>
           ${errorHtml}
           ${retryText}
           ${links.length ? `<p class="offline-queue-links">${links.join(" · ")}</p>` : ""}
           <div class="offline-queue-actions">
+            ${editAllowed ? `<button type="button" class="button small secondary" data-offline-edit="${escapeHtml(record.id)}"${editDisabled}>${escapeHtml(translate(editing ? "Editing…" : "Edit"))}</button>` : ""}
             <button type="button" class="button small secondary" data-offline-retry="${escapeHtml(record.id)}"${retryDisabled}>${escapeHtml(translate("Retry now"))}</button>
             <button type="button" class="button small ghost" data-offline-remove="${escapeHtml(record.id)}"${removeDisabled}>${escapeHtml(translate("Remove from this device"))}</button>
           </div>
@@ -725,11 +760,8 @@
   }
 
   // ---- Queue API ----------------------------------------------------------
-  async function enqueueContribution(input) {
-    const photosInput = Array.isArray(input.photos) ? input.photos : [];
-    if (!photosInput.length) throw new Error(translate("Choose at least one photo."));
-    const id = input.clientId || newClientId();
-    const normalizedPhotos = photosInput.map((photo, index) => {
+  function normalizeQueuePhotos(photosInput) {
+    return (Array.isArray(photosInput) ? photosInput : []).map((photo, index) => {
       const blob = photo.blob || photo.file || photo;
       return {
         name: photo.name || blob.name || `photo-${index + 1}.jpg`,
@@ -740,21 +772,34 @@
         blob
       };
     });
+  }
+
+  async function rejectQueuedDuplicatePhotos(normalizedPhotos, excludeId) {
     const existing = await getQueue();
     const existingShas = new Set();
     existing.forEach((record) => {
-      if (record.id === id) return;
+      if (record.id === excludeId) return;
       (record.photos || []).forEach((photo) => {
         if (photo.sha1) existingShas.add(photo.sha1);
       });
     });
-    const duplicate = normalizedPhotos.find((photo) => photo.sha1 && existingShas.has(photo.sha1));
+    const duplicate = normalizedPhotos.find(
+      (photo) => photo.sha1 && existingShas.has(photo.sha1)
+    );
     if (duplicate) {
       const error = new Error(translate("This photo is already saved in the offline queue."));
       error.code = "duplicate_local";
       error.sha1 = duplicate.sha1;
       throw error;
     }
+  }
+
+  async function enqueueContribution(input) {
+    const photosInput = Array.isArray(input.photos) ? input.photos : [];
+    if (!photosInput.length) throw new Error(translate("Choose at least one photo."));
+    const id = input.clientId || newClientId();
+    const normalizedPhotos = normalizeQueuePhotos(photosInput);
+    await rejectQueuedDuplicatePhotos(normalizedPhotos, id);
     const payload = { ...(input.payload || {}), client_id: id };
     const record = {
       id,
@@ -767,6 +812,7 @@
       attempts: 0,
       nextRetryAt: 0,
       lastError: "",
+      dirty: false,
       serverId: null,
       serverStatus: null,
       qid: null,
@@ -780,6 +826,63 @@
     renderQueue(lastQueue);
     scheduleRetryTimer();
     return record;
+  }
+
+  async function beginEdit(id) {
+    if (!id || syncing) return null;
+    const record = await getQueueItem(id);
+    if (!canEditRecord(record)) return null;
+    editingIds.add(id);
+    return record;
+  }
+
+  function endEdit(id) {
+    if (!id) return;
+    if (editingIds.delete(id)) scheduleRetryTimer();
+  }
+
+  async function updateContribution(id, input = {}) {
+    const existing = await getQueueItem(id);
+    if (!existing) {
+      throw new Error(translate("This saved contribution is no longer on this device."));
+    }
+    if (!canEditRecord(existing)) {
+      throw new Error(
+        translate("This contribution can no longer be edited because it has already been uploaded.")
+      );
+    }
+    const photosInput = Array.isArray(input.photos) ? input.photos : [];
+    if (!photosInput.length) throw new Error(translate("Choose at least one photo."));
+    const normalizedPhotos = normalizeQueuePhotos(photosInput);
+    await rejectQueuedDuplicatePhotos(normalizedPhotos, existing.id);
+    const payload = {
+      ...(input.payload || {}),
+      client_id: existing.clientId || existing.id
+    };
+    const next = {
+      ...existing,
+      owner: input.owner || existing.owner || config.username || "",
+      campaignName: input.campaignName || "",
+      updatedAt: nowIso(),
+      status: "pending",
+      attempts: 0,
+      nextRetryAt: 0,
+      lastError: "",
+      // When a server draft already exists, the sync engine replaces that
+      // draft on the next attempt so the edited metadata reaches the server.
+      dirty: Boolean(existing.serverId),
+      qid: input.payload && Object.prototype.hasOwnProperty.call(input.payload, "qid")
+        ? (input.payload.qid || null)
+        : existing.qid,
+      photos: normalizedPhotos,
+      payload
+    };
+    await putQueueItem(next);
+    await registerBackgroundSync();
+    lastQueue = await getQueue();
+    renderQueue(lastQueue);
+    scheduleRetryTimer();
+    return next;
   }
 
   // ---- Synchronisation engine --------------------------------------------
@@ -932,6 +1035,7 @@
     record.serverStatus = "PUBLISHED";
     record.attempts = 0;
     record.nextRetryAt = 0;
+    record.dirty = false;
     record.lastError = (data && data.warning) || "";
     record.syncedAt = nowIso();
     await putQueueItem(record);
@@ -940,13 +1044,34 @@
 
   async function syncQueueItem(record, options = {}) {
     const manual = Boolean(options.manual);
-    const current = await putQueueItem({
+    let current = await putQueueItem({
       ...record,
       status: "syncing",
       lastError: manual ? "" : record.lastError,
       nextRetryAt: 0
     });
     try {
+      if (current.dirty && current.serverId) {
+        // The contributor edited metadata or photos after the server draft was
+        // created. Replace that draft so a publish cannot upload stale fields.
+        try {
+          await requestJson(
+            `/api/submissions/${encodeURIComponent(current.serverId)}`,
+            { method: "DELETE" }
+          );
+        } catch (err) {
+          // A draft removed elsewhere (or never created) is already gone.
+          if (err.status !== 404) throw err;
+        }
+        current = await putQueueItem({
+          ...current,
+          serverId: null,
+          serverStatus: null,
+          qid: null,
+          commonsFile: null,
+          dirty: false
+        });
+      }
       let server = await lookupServerSubmission(current);
       if (!server) {
         const data = await requestForm("/api/submissions", buildSubmissionFormData(current));
@@ -1092,6 +1217,8 @@
         const now = Date.now();
         const candidates = records.filter((record) => {
           if (!isPendingStatus(record.status)) return false;
+          // Never upload a record while its edit form is open.
+          if (isEditing(record.id)) return false;
           if (record.status === "syncing") return manual;
           if (manual) return true;
           if (record.status === "failed" || record.status === "needs_auth") return false;
@@ -1112,6 +1239,7 @@
         for (const candidate of candidates) {
           const record = await getQueueItem(candidate.id);
           if (!record || !isPendingStatus(record.status)) continue;
+          if (isEditing(record.id)) continue;
           if (!manual && record.status === "failed") continue;
           const result = await syncQueueItem(record, { manual });
           summary.processed += 1;
@@ -1179,6 +1307,10 @@
 
   async function retryQueueItem(id) {
     if (!id) return;
+    if (isEditing(id)) {
+      notify(translate("Finish editing this contribution before retrying it."), "warning");
+      return;
+    }
     if (!isOnline()) {
       notify(
         translate("You are offline. Pending photographs will synchronise when connectivity returns."),
@@ -1202,6 +1334,10 @@
 
   async function removeQueueItem(id) {
     if (!id) return;
+    if (isEditing(id)) {
+      notify(translate("Finish editing this contribution before removing it."), "warning");
+      return;
+    }
     if (syncing) {
       const record = await getQueueItem(id);
       if (record && record.status === "syncing") {
@@ -1243,6 +1379,14 @@
     language?.addEventListener("change", () => handleLanguageChange(language));
     const queue = document.getElementById("offlineQueueList");
     queue?.addEventListener("click", (event) => {
+      const edit = event.target.closest("[data-offline-edit]");
+      if (edit) {
+        event.preventDefault();
+        if (typeof global.editQueuedContribution === "function") {
+          global.editQueuedContribution(edit.dataset.offlineEdit);
+        }
+        return;
+      }
       const retry = event.target.closest("[data-offline-retry]");
       if (retry) {
         event.preventDefault();
@@ -1333,6 +1477,11 @@
     putQueueItem,
     deleteQueueItem,
     enqueueContribution,
+    updateContribution,
+    beginEdit,
+    endEdit,
+    canEditRecord,
+    isEditing,
     syncPendingQueue,
     syncQueueItem,
     retryQueueItem,
