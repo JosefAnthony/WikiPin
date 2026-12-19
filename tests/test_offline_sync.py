@@ -609,6 +609,59 @@ class OfflineShellAssetsTests(OfflineSyncBase):
         ]:
             self.assertIn(snippet, style_css)
 
+    def test_offline_photo_gps_is_read_locally_before_server_fallback(self):
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+        self.assertIn("photo-exif.js", html)
+        self.assertLess(html.index("photo-exif.js"), html.index("app.js"))
+
+        exif_res = self.client.get("/static/photo-exif.js")
+        try:
+            self.assertEqual(exif_res.status_code, 200)
+            exif_js = exif_res.get_data(as_text=True)
+        finally:
+            exif_res.close()
+        for snippet in [
+            "TMPhotoExif",
+            "parseGpsFromBuffer",
+            "parseTiffGps",
+            "readGpsFromFile",
+            "0x8825",
+        ]:
+            self.assertIn(snippet, exif_js)
+
+        sw_res = self.client.get("/sw.js")
+        try:
+            sw_js = sw_res.get_data(as_text=True)
+        finally:
+            sw_res.close()
+        self.assertIn("/static/photo-exif.js", sw_js)
+
+        app_js = (ROOT / "static/app.js").read_text(encoding="utf-8")
+        for snippet in [
+            "TMPhotoExif",
+            "readGpsFromFile",
+            "readLocalPhotoGps",
+            "applyPhotoLocation",
+            'fetch("/api/photo/location"',
+        ]:
+            self.assertIn(snippet, app_js)
+        read_fn = app_js.index("async function readPhotoLocation(")
+        local_call = app_js.index("await readLocalPhotoGps(file)", read_fn)
+        offline_branch = app_js.index("if (isOfflineMode())", read_fn)
+        fetch_call = app_js.index('fetch("/api/photo/location"', read_fn)
+        self.assertLess(read_fn, local_call)
+        self.assertLess(local_call, offline_branch)
+        self.assertLess(offline_branch, fetch_call)
+        self.assertNotIn(
+            "Offline — enter latitude and longitude manually. Photo GPS is read when you reconnect.",
+            app_js,
+        )
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Photo GPS is read locally", readme)
+        self.assertIn("/api/photo/location", readme)
+
     def test_prefetch_request_does_not_change_saved_interface_language(self):
         with self.client.session_transaction() as sess:
             sess["ui_language"] = "en"

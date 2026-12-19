@@ -123,6 +123,7 @@ global.TM_CONFIG = {
 };
 global.toast = () => {};
 const offline = require("../static/offline.js");
+const photoExif = require("../static/photo-exif.js");
 
 // ---- Fetch mock ---------------------------------------------------------
 let fetchCalls = [];
@@ -191,6 +192,140 @@ async function enqueue(clientId, name, photo) {
     photos: [photo || makePhoto()],
     campaignName: "Campaign"
   });
+}
+
+// ---- EXIF GPS fixtures --------------------------------------------------
+function concatBytes(...parts) {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    output.set(part, offset);
+    offset += part.length;
+  }
+  return output;
+}
+
+function asciiBytes(text) {
+  return Uint8Array.from(text, (ch) => ch.charCodeAt(0));
+}
+
+function uint16Bytes(value, little) {
+  const bytes = new Uint8Array(2);
+  new DataView(bytes.buffer).setUint16(0, value, little);
+  return bytes;
+}
+
+function uint32Bytes(value, little) {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setUint32(0, value, little);
+  return bytes;
+}
+
+function tiffWithGps({
+  little = true,
+  latRef = "N",
+  lonRef = "E",
+  lat = [6, 27, 0],
+  lon = [3, 24, 0],
+  signed = false
+} = {}) {
+  const gpsOffset = 26;
+  const gpsCount = 4;
+  const gpsSize = 2 + gpsCount * 12 + 4;
+  const latDataOffset = gpsOffset + gpsSize;
+  const lonDataOffset = latDataOffset + 24;
+  const bytes = new Uint8Array(lonDataOffset + 24);
+  const view = new DataView(bytes.buffer);
+  bytes.set(asciiBytes(little ? "II" : "MM"), 0);
+  view.setUint16(2, 42, little);
+  view.setUint32(4, 8, little);
+  view.setUint16(8, 1, little);
+  view.setUint16(10, 0x8825, little);
+  view.setUint16(12, 4, little);
+  view.setUint32(14, 1, little);
+  view.setUint32(18, gpsOffset, little);
+  view.setUint32(22, 0, little);
+  view.setUint16(gpsOffset, gpsCount, little);
+  let entry = gpsOffset + 2;
+  const writeAsciiRef = (tag, text) => {
+    view.setUint16(entry, tag, little);
+    view.setUint16(entry + 2, 2, little);
+    view.setUint32(entry + 4, text.length + 1, little);
+    bytes.set(asciiBytes(text), entry + 8);
+    entry += 12;
+  };
+  const writeDms = (tag, parts, dataOffset) => {
+    view.setUint16(entry, tag, little);
+    view.setUint16(entry + 2, signed ? 10 : 5, little);
+    view.setUint32(entry + 4, 3, little);
+    view.setUint32(entry + 8, dataOffset, little);
+    for (let i = 0; i < 3; i += 1) {
+      const scaled = Math.round(Number(parts[i]) * 1000000);
+      if (signed) {
+        view.setInt32(dataOffset + i * 8, scaled, little);
+        view.setInt32(dataOffset + i * 8 + 4, 1000000, little);
+      } else {
+        view.setUint32(dataOffset + i * 8, scaled, little);
+        view.setUint32(dataOffset + i * 8 + 4, 1000000, little);
+      }
+    }
+    entry += 12;
+  };
+  writeAsciiRef(1, latRef);
+  writeDms(2, lat, latDataOffset);
+  writeAsciiRef(3, lonRef);
+  writeDms(4, lon, lonDataOffset);
+  view.setUint32(entry, 0, little);
+  return bytes;
+}
+
+function jpegWithExif(tiff) {
+  const exif = concatBytes(asciiBytes("Exif\0\0"), tiff);
+  const scan = new Uint8Array([0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]);
+  return concatBytes(
+    new Uint8Array([0xff, 0xd8, 0xff, 0xe1]),
+    uint16Bytes(exif.length + 2, false),
+    exif,
+    scan
+  );
+}
+
+function webpWithExif(tiff) {
+  const chunk = concatBytes(
+    asciiBytes("EXIF"),
+    uint32Bytes(tiff.length, true),
+    tiff,
+    new Uint8Array(tiff.length % 2)
+  );
+  const body = concatBytes(asciiBytes("WEBP"), chunk);
+  return concatBytes(asciiBytes("RIFF"), uint32Bytes(body.length, true), body);
+}
+
+function pngChunk(type, data) {
+  return concatBytes(
+    uint32Bytes(data.length, false),
+    asciiBytes(type),
+    data,
+    new Uint8Array(4)
+  );
+}
+
+function pngWithExif(tiff) {
+  const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return concatBytes(signature, pngChunk("eXIf", tiff), pngChunk("IEND", new Uint8Array(0)));
+}
+
+function assertCoords(gps, latitude, longitude) {
+  assert.ok(gps, "expected GPS coordinates");
+  assert.ok(
+    Math.abs(gps.latitude - latitude) < 1e-9,
+    `latitude ${gps.latitude} should be ${latitude}`
+  );
+  assert.ok(
+    Math.abs(gps.longitude - longitude) < 1e-9,
+    `longitude ${gps.longitude} should be ${longitude}`
+  );
 }
 
 const tests = [];
@@ -1199,6 +1334,80 @@ test("rendering the queue updates the mobile pending upload badge", () => {
     if (previousDocument === undefined) delete global.document;
     else global.document = previousDocument;
   }
+});
+
+test("local EXIF parser reads little-endian JPEG GPS metadata", () => {
+  const tiff = tiffWithGps({ little: true, latRef: "N", lonRef: "E", lat: [6, 27, 0], lon: [3, 24, 0] });
+  assertCoords(photoExif.parseTiffGps(tiff), 6.45, 3.4);
+  assertCoords(photoExif.parseGpsFromBuffer(tiff), 6.45, 3.4);
+  assertCoords(photoExif.parseGpsFromBuffer(jpegWithExif(tiff)), 6.45, 3.4);
+});
+
+test("local EXIF parser handles big-endian JPEG and southern/western hemispheres", () => {
+  const tiff = tiffWithGps({
+    little: false,
+    latRef: "S",
+    lonRef: "W",
+    lat: [33, 51, 54],
+    lon: [151, 12, 36]
+  });
+  assertCoords(
+    photoExif.parseGpsFromBuffer(jpegWithExif(tiff)),
+    -(33 + 51 / 60 + 54 / 3600),
+    -(151 + 12 / 60 + 36 / 3600)
+  );
+});
+
+test("local EXIF parser reads GPS from WebP, PNG and ArrayBuffer metadata", () => {
+  const tiff = tiffWithGps({
+    latRef: "S",
+    lonRef: "W",
+    lat: [1, 2, 3],
+    lon: [4, 5, 6]
+  });
+  const latitude = -(1 + 2 / 60 + 3 / 3600);
+  const longitude = -(4 + 5 / 60 + 6 / 3600);
+  assertCoords(photoExif.parseGpsFromBuffer(webpWithExif(tiff)), latitude, longitude);
+  assertCoords(photoExif.parseGpsFromBuffer(pngWithExif(tiff)), latitude, longitude);
+  assertCoords(photoExif.parseGpsFromBuffer(jpegWithExif(tiff).buffer), latitude, longitude);
+});
+
+test("local EXIF parser supports signed rational GPS values", () => {
+  const tiff = tiffWithGps({
+    signed: true,
+    latRef: "",
+    lonRef: "",
+    lat: [-6, -27, 0],
+    lon: [3, 24, 0]
+  });
+  assertCoords(photoExif.parseGpsFromBuffer(jpegWithExif(tiff)), -6.45, 3.4);
+});
+
+test("local EXIF parser rejects missing, truncated and out-of-range GPS data", () => {
+  assert.equal(photoExif.parseGpsFromBuffer(null), null);
+  assert.equal(photoExif.parseGpsFromBuffer(new Uint8Array(0)), null);
+  assert.equal(photoExif.parseGpsFromBuffer(asciiBytes("not an image at all")), null);
+  const valid = tiffWithGps();
+  assert.equal(photoExif.parseTiffGps(valid.subarray(0, 16)), null);
+  const outOfRange = tiffWithGps({ lat: [95, 0, 0], lon: [3, 24, 0] });
+  assert.equal(photoExif.parseGpsFromBuffer(jpegWithExif(outOfRange)), null);
+  assert.equal(photoExif.parseGpsFromBuffer(new Uint8Array([0xff, 0xd8, 0xff, 0xd9])), null);
+});
+
+test("local EXIF file reader supports blobs and tolerates unreadable files", async () => {
+  const tiff = tiffWithGps({ lat: [6, 27, 0], lon: [3, 24, 0] });
+  const blob = new Blob([jpegWithExif(tiff)], { type: "image/jpeg" });
+  assertCoords(await photoExif.readGpsFromFile(blob), 6.45, 3.4);
+  assert.equal(await photoExif.readGpsFromFile(null), null);
+  assert.equal(
+    await photoExif.readGpsFromFile({
+      arrayBuffer: async () => {
+        throw new Error("read failed");
+      }
+    }),
+    null
+  );
+  assert.equal(await photoExif.readGpsFromFile({ arrayBuffer: async () => asciiBytes("nope") }), null);
 });
 
 // ---- Runner -------------------------------------------------------------

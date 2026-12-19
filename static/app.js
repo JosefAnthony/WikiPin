@@ -729,19 +729,54 @@ async function useCurrentLocation() {
   }
 }
 
+async function readLocalPhotoGps(file) {
+  const api = window.TMPhotoExif;
+  if (!api || typeof api.readGpsFromFile !== "function") return null;
+  try {
+    return await api.readGpsFromFile(file);
+  } catch (_) {
+    return null;
+  }
+}
+
+function applyPhotoLocation(latitude, longitude, { fill = true, photoBtn = $("#photoLocationBtn") } = {}) {
+  lastPhotoCoords = { latitude, longitude };
+  if (photoBtn) photoBtn.disabled = false;
+  if (fill && !hasCoords()) {
+    setCoords(latitude, longitude, { pan: true, status: t("Location from photo GPS"), kind: "ok" });
+    updateLocationMessage(t("Location filled from the photo's GPS metadata. You can adjust it on the map."));
+  } else {
+    updateLocationMessage(t("Photo GPS found. Click “Use photo GPS” to apply it to the coordinates."));
+  }
+  return { found: true, latitude, longitude };
+}
+
 async function readPhotoLocation(file, { fill = true, silent = false } = {}) {
   const requestId = ++photoLocationRequest;
   if (!file) return { found: false };
-  if (isOfflineMode()) {
-    const message = t("Offline — enter latitude and longitude manually. Photo GPS is read when you reconnect.");
-    if (!silent) updateLocationMessage(message);
-    if (!hasCoords()) updateLocationStatus(t("No coordinates yet"), "muted");
-    return { found: false, offline: true, error: message };
-  }
   if (!silent) updateLocationMessage(t("Checking the photo for GPS location..."));
+  const photoBtn = $("#photoLocationBtn");
+  const localGps = await readLocalPhotoGps(file);
+  if (requestId !== photoLocationRequest) return { found: false, stale: true };
+  if (
+    localGps &&
+    Number.isFinite(localGps.latitude) &&
+    Number.isFinite(localGps.longitude)
+  ) {
+    return applyPhotoLocation(localGps.latitude, localGps.longitude, { fill, photoBtn });
+  }
+  if (isOfflineMode()) {
+    lastPhotoCoords = null;
+    if (photoBtn) photoBtn.disabled = true;
+    const error = t("No GPS location found in this photo. Use your location or enter coordinates manually.");
+    if (!silent) {
+      updateLocationMessage(error);
+      if (!hasCoords()) updateLocationStatus(t("No coordinates yet"), "muted");
+    }
+    return { found: false, offline: true, error };
+  }
   const payload = new FormData();
   payload.append("photo", file);
-  const photoBtn = $("#photoLocationBtn");
   try {
     const res = await fetch("/api/photo/location", { method: "POST", body: payload });
     if (requestId !== photoLocationRequest) return { found: false, stale: true };
@@ -753,15 +788,7 @@ async function readPhotoLocation(file, { fill = true, silent = false } = {}) {
     const data = await res.json().catch(() => ({}));
     if (requestId !== photoLocationRequest) return { found: false, stale: true };
     if (res.ok && data.latitude != null && data.longitude != null) {
-      lastPhotoCoords = { latitude: data.latitude, longitude: data.longitude };
-      if (photoBtn) photoBtn.disabled = false;
-      if (fill && !hasCoords()) {
-        setCoords(data.latitude, data.longitude, { pan: true, status: t("Location from photo GPS"), kind: "ok" });
-        updateLocationMessage(t("Location filled from the photo's GPS metadata. You can adjust it on the map."));
-      } else {
-        updateLocationMessage(t("Photo GPS found. Click “Use photo GPS” to apply it to the coordinates."));
-      }
-      return { found: true };
+      return applyPhotoLocation(data.latitude, data.longitude, { fill, photoBtn });
     }
     lastPhotoCoords = null;
     if (photoBtn) photoBtn.disabled = true;
@@ -785,24 +812,21 @@ async function readPhotoLocation(file, { fill = true, silent = false } = {}) {
 async function readPhotoLocationFromFiles(files, { fill = true } = {}) {
   const list = (files || []).filter(Boolean);
   if (!list.length) return;
-  if (isOfflineMode()) {
-    updateLocationMessage(t("Offline — enter latitude and longitude manually. Photo GPS is read when you reconnect."));
-    return;
-  }
   updateLocationMessage(t("Checking the photo for GPS location..."));
   let lastError = "";
+  let lastAuth = "";
   for (const file of list) {
     const result = await readPhotoLocation(file, { fill, silent: true });
     if (result.found || result.stale) return;
     if (result.auth) {
-      updateLocationMessage(result.error);
-      return;
+      lastAuth = result.error;
+      continue;
     }
     if (result.error) lastError = result.error;
   }
   const photoBtn = $("#photoLocationBtn");
   if (photoBtn) photoBtn.disabled = true;
-  updateLocationMessage(lastError || t("No GPS location found in this photo. Use your location or enter coordinates manually."));
+  updateLocationMessage(lastAuth || lastError || t("No GPS location found in this photo. Use your location or enter coordinates manually."));
   if (!hasCoords()) updateLocationStatus(t("No coordinates yet"), "muted");
 }
 

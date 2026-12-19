@@ -118,8 +118,12 @@ upload them safely when connectivity returns.
    clear offline indicator. You can still select photos (with previews), edit
    all metadata, choose the interface language, enter or adjust latitude and
    longitude manually, and select an already-downloaded active campaign.
-   Automatic photo GPS lookup and duplicate checks are paused while offline
-   and are handled on the server when the draft is published.
+   Photo GPS is read locally from the photo's EXIF metadata in the browser, so
+   it works offline and without signing in; when local parsing finds no GPS and
+   the contributor is online, the server `/api/photo/location` lookup remains
+   available as a fallback (signed-in contributors only). Duplicate checks are
+   still paused while offline and are handled on the server when the draft is
+   published.
 3. Choose **Save on this device**. The contribution metadata and the original
    photo files are stored in the browser's IndexedDB database
    (`wikipin-offline`, `queue` and `meta` stores). The queue shows the number of
