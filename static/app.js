@@ -237,6 +237,7 @@ let selectedPhotos = [];
 let nextPhotoKey = 1;
 let lastPhotoCoords = null;
 let photoLocationRequest = 0;
+let editingQueueId = null;
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes)) return "";
@@ -288,6 +289,9 @@ function photoStatusHtml(photo) {
   }
   if (photo.status === "unchecked") {
     return '<div class="photo-status is-checking">' + escapeHtml(t("Sign in to check for duplicates before saving.")) + '</div>';
+  }
+  if (photo.status === "saved") {
+    return '<div class="photo-status is-ok">' + escapeHtml(t("Saved on this device. It will be uploaded when you sync this contribution.")) + '</div>';
   }
   if (photo.status === "offline") {
     return '<div class="photo-status is-offline">' + escapeHtml(t("Offline — saved on this device. Duplicate check and Wikimedia upload will happen when you reconnect.")) + '</div>';
@@ -1030,6 +1034,7 @@ let nextStatementKey = 1;
 
 function statementChanged(entry) {
   if (!entry.claimId) return true;
+  if (entry.pendingQueued) return true;
   const original = entry.original || {};
   return (
     String(entry.value ?? "") !== String(original.value ?? "") ||
@@ -1466,7 +1471,7 @@ function addStatementRow() {
   appendStatementRow(entry, { focus: true });
 }
 
-function addExistingStatementRow(statement) {
+function addExistingStatementRow(statement, { existing = true } = {}) {
   const datatype = statement.datatype || "";
   const property = {
     id: statement.property,
@@ -1506,7 +1511,7 @@ function addExistingStatementRow(statement) {
     entry.valueDisplay = `${entry.valueLabel || entry.value} (${entry.value})`;
   }
   statementEntries.push(entry);
-  appendStatementRow(entry, { existing: true });
+  appendStatementRow(entry, { existing });
 }
 
 function applyExistingStatements(statements) {
@@ -1530,6 +1535,61 @@ function applyExistingStatements(statements) {
   }
   updateStatementEmptyState();
   syncStatementsInput();
+}
+
+function appendRemovedStatementRow(entry) {
+  const list = $("#statementList");
+  if (!list) return;
+  const row = document.createElement("div");
+  row.className = "statement-row is-existing statement-row-removal";
+  row.dataset.statementKey = entry.key;
+  row.innerHTML = `
+    <div class="statement-field statement-property-field">
+      <label>${escapeHtml(t("Property"))}</label>
+      <input type="text" class="statement-property-input" disabled value="${escapeHtml(`${entry.property.label || entry.property.id} (${entry.property.id})`)}">
+    </div>
+    <div class="statement-field statement-value-field">
+      <span class="statement-removal-note">${escapeHtml(t("This existing statement will be removed when published."))}</span>
+    </div>
+    <button type="button" class="button small ghost statement-restore">${escapeHtml(t("Undo removal"))}</button>
+  `;
+  entry.row = row;
+  list.appendChild(row);
+  row.querySelector(".statement-restore")?.addEventListener("click", () => {
+    entry.removed = false;
+    statementEntries = statementEntries.filter((item) => item !== entry);
+    row.remove();
+    entry.row = null;
+    updateStatementEmptyState();
+    syncStatementsInput();
+  });
+}
+
+function applyQueuedStatements(statements) {
+  clearPrefilledStatements();
+  const list = Array.isArray(statements) ? statements : [];
+  let count = 0;
+  for (const statement of list) {
+    if (!statement || !statement.property) continue;
+    addExistingStatementRow(statement, { existing: Boolean(statement.claim_id) });
+    const entry = statementEntries[statementEntries.length - 1];
+    if (statement.claim_id) {
+      if (statement.removed) {
+        entry.removed = true;
+        entry.row?.remove();
+        entry.row = null;
+        appendRemovedStatementRow(entry);
+      } else {
+        // A queued payload only stores statements that differ from Wikidata,
+        // so keep changes to existing claims pending even if re-saved as-is.
+        entry.pendingQueued = true;
+      }
+    }
+    count += 1;
+  }
+  updateStatementEmptyState();
+  syncStatementsInput();
+  return count;
 }
 
 function collectStatementErrors() {
@@ -1625,6 +1685,7 @@ function resetContributionForm(form) {
   statementEntries = [];
   form.reset();
   selectedWd = null;
+  descriptionAutofilled = null;
   resetPhotoUi();
   hideWdSuggestions();
   clearPrefilledStatements();
@@ -1639,13 +1700,190 @@ function resetContributionForm(form) {
   markStepState();
 }
 
-async function saveContributionLocally(form, btn, { clientId, fromNetworkFailure = false } = {}) {
+function fileFromQueuePhoto(photo) {
+  const blob = photo && photo.blob;
+  if (!blob) return null;
+  const name = photo.name || "photo.jpg";
+  const type = photo.type || blob.type || "image/jpeg";
+  const lastModified = Number(photo.lastModified) || Date.now();
+  try {
+    return new File([blob], name, { type, lastModified });
+  } catch (_) {
+    let file = blob;
+    try {
+      if (typeof blob.slice === "function") file = blob.slice(0, blob.size, type);
+      Object.defineProperty(file, "name", { value: name, configurable: true });
+    } catch (__) {}
+    return file;
+  }
+}
+
+function fillFormFromPayload(form, payload) {
+  for (const [key, raw] of Object.entries(payload || {})) {
+    if (["photo", "photo_count", "client_id", "statements"].includes(key)) continue;
+    const value = raw == null ? "" : String(raw);
+    const elements = Array.from(form.elements).filter((el) => el.name === key);
+    if (!elements.length) continue;
+    const radios = elements.filter((el) => el.type === "radio");
+    if (radios.length) {
+      radios.forEach((el) => { el.checked = el.value === value; });
+      continue;
+    }
+    const checkbox = elements.find((el) => el.type === "checkbox");
+    if (checkbox) {
+      checkbox.checked = value === "1";
+      continue;
+    }
+    if (key === "qid_confirmed") continue;
+    elements[0].value = value;
+  }
+}
+
+function showEditingBanner(record) {
+  const banner = $("#editingBanner");
+  if (banner) banner.hidden = false;
+  const text = $("#editingBannerText");
+  if (text) {
+    text.textContent = t(
+      "Editing “{name}” saved on this device. Saving replaces the queued contribution and its pending upload.",
+      { name: (record.payload && record.payload.site_name) || t("this contribution") }
+    );
+  }
+  const saveBtn = $("#saveBtn");
+  if (saveBtn) {
+    saveBtn.dataset.editing = "1";
+    if (!saveBtn.classList.contains("is-loading")) {
+      saveBtn.textContent = t("Update saved contribution");
+    }
+  }
+  const card = $("#submit");
+  if (card) card.classList.add("is-editing");
+}
+
+function clearEditingBanner() {
+  const banner = $("#editingBanner");
+  if (banner) banner.hidden = true;
+  const saveBtn = $("#saveBtn");
+  if (saveBtn) {
+    delete saveBtn.dataset.editing;
+    if (!saveBtn.classList.contains("is-loading")) {
+      saveBtn.textContent = isOfflineMode() ? t("Save on this device") : t("Save draft");
+    }
+  }
+  const card = $("#submit");
+  if (card) card.classList.remove("is-editing");
+}
+
+function finishQueueEdit() {
+  const api = offlineApi();
+  const id = editingQueueId;
+  editingQueueId = null;
+  if (id && api && typeof api.endEdit === "function") api.endEdit(id);
+  clearEditingBanner();
+  if (api && typeof api.getQueue === "function" && typeof api.renderQueue === "function") {
+    api.getQueue().then((queue) => api.renderQueue(queue)).catch(() => {});
+  }
+}
+
+function cancelQueueEdit() {
+  finishQueueEdit();
+  const form = $("#submissionForm");
+  if (form) resetContributionForm(form);
+  setFormMessage("", "");
+}
+
+async function editQueuedContribution(id) {
+  if (!id) return;
+  const api = offlineApi();
+  if (!api || typeof api.beginEdit !== "function") return;
+  if (editingQueueId === id) {
+    $("#submit")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  const record = await api.beginEdit(id);
+  if (!record) {
+    toast(t("This contribution can no longer be edited."), "error");
+    return;
+  }
+  if (editingQueueId) finishQueueEdit();
+  const form = $("#submissionForm");
+  if (!form) {
+    if (typeof api.endEdit === "function") api.endEdit(id);
+    return;
+  }
+  resetContributionForm(form);
+  const payload = record.payload || {};
+  fillFormFromPayload(form, payload);
+  selectedWd = payload.qid ? {
+    qid: payload.qid,
+    label: payload.site_name || payload.qid,
+    description: payload.description || ""
+  } : null;
+  const newItem = $("#newItemConfirmed");
+  if (newItem) newItem.checked = !payload.qid && payload.new_item_confirmed === "1";
+  let statements = [];
+  try {
+    statements = JSON.parse(payload.statements || "[]");
+  } catch (_) {
+    statements = [];
+  }
+  if (applyQueuedStatements(statements)) {
+    setStatementSourceNote(t("These statement changes were saved with this queued contribution."));
+  }
+  const campaignSelect = $("#campaignId");
+  if (campaignSelect && payload.campaign_id) {
+    const hasOption = Array.from(campaignSelect.options).some(
+      (option) => option.value === payload.campaign_id
+    );
+    if (!hasOption) {
+      const option = document.createElement("option");
+      option.value = payload.campaign_id;
+      option.textContent = record.campaignName || payload.campaign_id;
+      campaignSelect.appendChild(option);
+    }
+    campaignSelect.value = payload.campaign_id;
+  }
+  selectedPhotos = [];
+  for (const photo of record.photos || []) {
+    const file = fileFromQueuePhoto(photo);
+    if (!file) continue;
+    selectedPhotos.push({
+      key: "p" + (nextPhotoKey++),
+      file,
+      objectUrl: URL.createObjectURL(file),
+      status: "saved",
+      local: null,
+      commons: null,
+      message: ""
+    });
+  }
+  renderPhotoList();
+  syncReleaseRightsUi();
+  updateWdSelectionUi();
+  if (hasCoords()) {
+    updateLocationStatus(t("Coordinates set"), "ok");
+    syncMapFromInputs(true);
+  } else {
+    updateLocationStatus(t("No coordinates yet"), "muted");
+  }
+  updateLocationMessage(t("Editing a contribution saved on this device."));
+  editingQueueId = id;
+  showEditingBanner(record);
+  markStepState();
+  const queue = await api.getQueue();
+  if (typeof api.renderQueue === "function") api.renderQueue(queue);
+  $("#submit")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function saveContributionLocally(form, btn, { clientId, fromNetworkFailure = false, editId = null } = {}) {
   const api = offlineApi();
   if (!api || typeof api.enqueueContribution !== "function") {
     throw new Error(t("Offline storage is unavailable in this browser."));
   }
-  setFormMessage(t("Saving on this device..."), "");
-  setButtonLoading(btn, true, t("Saving on this device..."));
+  const editing = Boolean(editId);
+  const workingText = editing ? t("Saving changes on this device...") : t("Saving on this device...");
+  setFormMessage(workingText, "");
+  setButtonLoading(btn, true, workingText);
   try {
     const photos = [];
     for (const entry of selectedPhotos) {
@@ -1672,20 +1910,47 @@ async function saveContributionLocally(form, btn, { clientId, fromNetworkFailure
     const campaignName = campaignSelect && campaignSelect.value && selectedOption
       ? selectedOption.textContent
       : "";
-    await api.enqueueContribution({
-      clientId: clientId || api.newClientId(),
-      payload,
-      photos,
-      owner: config.username || "",
-      campaignName
-    });
+    if (editing) {
+      if (typeof api.updateContribution !== "function") {
+        throw new Error(t("Offline storage is unavailable in this browser."));
+      }
+      await api.updateContribution(editId, {
+        payload,
+        photos,
+        owner: config.username || "",
+        campaignName
+      });
+    } else {
+      await api.enqueueContribution({
+        clientId: clientId || api.newClientId(),
+        payload,
+        photos,
+        owner: config.username || "",
+        campaignName
+      });
+    }
     const count = photos.length;
-    const savedMessage = count === 1
-      ? t("Saved on this device. 1 photograph is in the pending upload queue and will be sent to Wikimedia Commons when you are online.")
-      : t("Saved on this device. {count} photographs are in the pending upload queue and will be sent to Wikimedia Commons when you are online.", { count });
+    let savedMessage;
+    if (editing) {
+      savedMessage = count === 1
+        ? t("Changes saved on this device. 1 photograph is queued for upload when you are online.")
+        : t("Changes saved on this device. {count} photographs are queued for upload when you are online.", { count });
+    } else {
+      savedMessage = count === 1
+        ? t("Saved on this device. 1 photograph is in the pending upload queue and will be sent to Wikimedia Commons when you are online.")
+        : t("Saved on this device. {count} photographs are in the pending upload queue and will be sent to Wikimedia Commons when you are online.", { count });
+    }
+    // Restore the button before the editing banner resets its label.
+    setButtonLoading(btn, false);
+    if (editing) finishQueueEdit();
     resetContributionForm(form);
     setFormMessage(savedMessage, "success");
-    toast(fromNetworkFailure ? t("Connection unavailable. Saved on this device.") : t("Saved on this device."), "success");
+    toast(
+      editing
+        ? t("Changes saved on this device.")
+        : (fromNetworkFailure ? t("Connection unavailable. Saved on this device.") : t("Saved on this device.")),
+      "success"
+    );
     api.updateIndicator();
   } finally {
     setButtonLoading(btn, false);
@@ -1697,7 +1962,8 @@ async function submitContribution(e) {
   const form = e.target;
   const btn = $("#saveBtn");
   const offline = isOfflineMode();
-  const errors = validateSubmissionForm(form, { offline });
+  const editing = Boolean(editingQueueId);
+  const errors = validateSubmissionForm(form, { offline: offline || editing });
   if (errors.length) {
     setFormMessage(errors[0].message, "error");
     toast(errors[0].message, "error");
@@ -1711,6 +1977,18 @@ async function submitContribution(e) {
   const clientId = api && typeof api.newClientId === "function"
     ? api.newClientId()
     : `offline-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+
+  if (editing) {
+    try {
+      await saveContributionLocally(form, btn, { editId: editingQueueId, fromNetworkFailure: false });
+    } catch (err) {
+      setButtonLoading(btn, false);
+      const msg = err.message || t("Could not save on this device.");
+      setFormMessage(msg, "error");
+      toast(msg, "error");
+    }
+    return;
+  }
 
   if (offline) {
     try {
@@ -2068,6 +2346,7 @@ function bindEvents() {
   });
 
   $("#submissionForm")?.addEventListener("submit", submitContribution);
+  $("#cancelEditBtn")?.addEventListener("click", cancelQueueEdit);
 
   document.querySelectorAll('input[name="work_origin"], input[name="authorship"], input[name="license"]').forEach((el) => {
     el.addEventListener("change", () => {

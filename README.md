@@ -126,26 +126,37 @@ upload them safely when connectivity returns.
    photographs waiting to upload, a thumbnail preview, campaign and coordinates,
    and a status badge. Local drafts are never labelled as uploaded to Wikimedia
    Commons.
-4. The synchronisation engine watches browser online/offline events and probes
+4. Any queued record that has not started syncing and is not already published or
+   staged can be reopened with **Edit** in the Offline queue panel. Editing loads
+   the saved metadata, campaign, coordinates, statement changes and stored photos
+   back into the contribution form under the same `client_id`. Change fields, add
+   or remove photos, then choose **Update saved contribution** to replace the
+   queued record in place; **Cancel edit** leaves it untouched. While a record is
+   open for editing, automatic and manual sync skip it and its retry and remove
+   actions are disabled. If a server draft was created before the edit, the next
+   sync deletes that draft and recreates it with the edited fields, photos and
+   same `client_id` before publishing. Records that are syncing, published,
+   staged, or already partially published on Commons cannot be edited.
+5. The synchronisation engine watches browser online/offline events and probes
    `/api/health` whenever the page loads or connectivity changes. When a signed-in
    contributor is online, **Sync now** can be pressed manually, and pending
    photographs are also sent automatically. Browser background sync support is
    used as a wake-up hint where available; returning to the tab also schedules a
    retry.
-5. Queued contributions are processed one at a time. Each item first looks up
+6. Queued contributions are processed one at a time. Each item first looks up
    its stable `client_id` on the server, creates the draft once if needed, and
    then calls the publish endpoint. The server enforces a unique `client_id` and
    one publish at a time, persists uploaded Commons files and the Wikidata QID
    immediately, and returns early for already-published records. This prevents
    duplicate Commons uploads and duplicate Wikidata items if the connection
    drops mid-sync or multiple tabs retry.
-6. Temporary network failures, timeouts, throttling and server errors are
+7. Temporary network failures, timeouts, throttling and server errors are
    retried automatically with exponential backoff (starting at 2 seconds and
    capped at 5 minutes). One failed contribution does not discard another
    contribution that succeeded; a failure that needs attention stays in the
    queue with an error message, while a failed or unauthenticated item can be
    retried manually or after signing in again.
-7. Queue statuses distinguish local and server outcomes:
+8. Queue statuses distinguish local and server outcomes:
    - **Saved on this device — waiting to upload**: queued locally only.
    - **Syncing…** / **Sync failed — retry scheduled**: in progress or waiting
      for the next backoff attempt.
@@ -155,7 +166,7 @@ upload them safely when connectivity returns.
      server with `LIVE_WM_WRITES=0`; nothing was uploaded to Commons.
    - **Needs attention — not uploaded** / **Sign in to synchronise**: manual
      action is required.
-8. If the browser or app closes unexpectedly, queued records remain in
+9. If the browser or app closes unexpectedly, queued records remain in
    IndexedDB. Records left in `syncing` are reset and retried on the next sync.
    **Remove from this device** deletes a local queue entry and its stored photos
    only; anything already published on Wikimedia is not deleted.
@@ -163,7 +174,9 @@ upload them safely when connectivity returns.
 Relevant endpoints: `POST /api/submissions` is idempotent for a given
 `client_id`; `GET /api/submissions/lookup?client_id=...` and
 `GET /api/submissions/<id>` return a contributor's own saved state;
-`POST /api/submissions/<id>/publish` publishes safely across retries; and
+`DELETE /api/submissions/<id>` removes an unpublished draft (used when replacing
+an edited queued draft); `POST /api/submissions/<id>/publish` publishes safely
+across retries; and
 `/sw.js` serves the service worker with root scope. The interface language
 switcher works offline using cached localized pages, and prefetch requests do
 not change the visitor's saved language.
